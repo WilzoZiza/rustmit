@@ -63,7 +63,7 @@ function createWindow() {
   Menu.setApplicationMenu(null);
   win = new BrowserWindow({
     width: 1280, height: 800, minWidth: 900, minHeight: 600,
-    backgroundColor: "#111214", title: "Transmitada", autoHideMenuBar: true, icon: path.join(__dirname, "build", "icon.png"),
+    backgroundColor: "#0a0612", title: "Transmitada", autoHideMenuBar: true, icon: path.join(__dirname, "build", "icon.ico"),
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false,
                       backgroundThrottling: false },
   });
@@ -318,7 +318,8 @@ function setupDisplayMedia() {
 
 // Teste de bancada: janela com animação na taxa máxima do monitor (TRANSMITADA_ANIM=1)
 function createAnimWindow() {
-  const w = new BrowserWindow({ x: 60, y: 60, width: 900, height: 500, alwaysOnTop: true, frame: false, webPreferences: { backgroundThrottling: false } });
+  const w = new BrowserWindow({ title: "Animacao de teste", x: 60, y: 60, width: 900, height: 500, alwaysOnTop: true, frame: false, webPreferences: { backgroundThrottling: false } });
+  w.on("page-title-updated", (e) => e.preventDefault());
   w.loadURL("data:text/html," + encodeURIComponent(`<body style="margin:0;background:#000;overflow:hidden"><canvas id=c width=900 height=500></canvas><script>
     const g=c.getContext('2d');let n=0,t0=performance.now(),fps=0;
     function f(t){n++;if(t-t0>1000){fps=n;n=0;t0=t;}g.fillStyle='#000';g.fillRect(0,0,900,500);
@@ -382,6 +383,28 @@ ipcMain.handle("update:install", async () => {
   // Desliga o servidor e as capturas antes, para o "before-quit" não segurar o fechamento
   await stopHosting(true);
   stopAllCaptures();
-  setImmediate(() => autoUpdater.quitAndInstall(true, true));   // instala em silêncio e reabre o app
+  // O instalador com assistente, em modo silencioso, instala mas nem sempre reabre o app.
+  // Um "relançador" invisível espera o app fechar e o instalador terminar, e então abre o Transmitada
+  // (se ele já tiver sido aberto, o bloqueio de instância única evita duas janelas).
+  try {
+    const exe = process.execPath.replace(/'/g, "''");
+    const script = `$app = ${process.pid}; ` +
+      `while (Get-Process -Id $app -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 500 }; ` +
+      `Start-Sleep 2; $t = 0; ` +
+      `while ((Get-Process | Where-Object { $_.ProcessName -like 'Transmitada-Setup*' -or $_.ProcessName -like 'Un_*' }) -and $t -lt 240) { Start-Sleep 1; $t++ }; ` +
+      `Start-Sleep 2; ` +
+      `if (-not (Get-Process -Name 'Transmitada' -ErrorAction SilentlyContinue)) { Start-Process -FilePath '${exe}' }`;
+    spawn("powershell.exe", ["-NoProfile", "-WindowStyle", "Hidden", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")],
+      { detached: true, stdio: "ignore", windowsHide: true }).unref();
+    console.log("[update] relançador agendado");
+  } catch (e) { console.warn("[update] relançador falhou", e.message); }
+  setImmediate(() => autoUpdater.quitAndInstall(true, true));   // instala em silêncio
+  return true;
+});
+// Depuração: print da janela sob demanda (só com TRANSMITADA_SHOT)
+ipcMain.handle("debug:shot", async (_e, name) => {
+  if (!process.env.TRANSMITADA_SHOT || !win) return false;
+  const img = await win.webContents.capturePage();
+  fs.writeFileSync(path.join(process.env.TRANSMITADA_SHOT, String(name).replace(/[^\w-]/g, "") + ".png"), img.toPNG());
   return true;
 });

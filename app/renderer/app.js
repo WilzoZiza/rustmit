@@ -346,14 +346,20 @@ function renderMixer() {
 //  Seletor (tela + áudio + qualidade)
 // =====================================================================
 let pk = { tab: "screen", sources: [], sel: null };
-async function openPicker() {
-  // Ao vivo: o mesmo seletor vira "Alterar transmissão", já com a tela atual marcada
+async function openPicker(opts = {}) {
+  // Ao vivo: o mesmo seletor vira "Alterar transmissão" (tela atual marcada) ou "Adicionar outra tela"
   const isLive = !!live;
-  $("pkTitle").textContent = isLive ? "Alterar transmissão" : "Escolha o que compartilhar";
-  $("pkSub").textContent = isLive ? "Mude a tela, o áudio ou a qualidade. A transmissão continua e ninguém cai."
-                                  : "O Transmitada vai transmitir a tela ou janela selecionada.";
-  $("pkShare").textContent = isLive ? "Aplicar mudanças" : "Compartilhar";
-  if (isLive) {
+  pk.mode = isLive && opts.mode === "add" ? "add" : isLive ? "change" : "start";
+  $("pkTitle").textContent = { start: "Escolha o que compartilhar", change: "Alterar transmissão", add: "Adicionar outra tela" }[pk.mode];
+  $("pkSub").textContent = {
+    start: "O Transmitada vai transmitir a tela ou janela selecionada.",
+    change: "Mude a tela principal, o áudio ou a qualidade. A transmissão continua e ninguém cai.",
+    add: "Ela vai aparecer junto com a que você já está transmitindo. Quem assiste pode ligar e desligar cada tela.",
+  }[pk.mode];
+  $("pkShare").textContent = { start: "Compartilhar", change: "Aplicar mudanças", add: "Adicionar" }[pk.mode];
+  document.querySelector("#picker .mfoot").classList.toggle("addmode", pk.mode === "add");
+  if (pk.mode === "add") { pk.sel = null; $("pkShare").disabled = true; }
+  if (pk.mode === "change") {
     pk.sel = live.src; pk.tab = live.src.type || "screen"; $("pkShare").disabled = false;
     document.querySelectorAll(".tab").forEach(x => x.classList.toggle("active", x.dataset.tab === pk.tab));
   }
@@ -454,7 +460,8 @@ async function share() {
   closePicker();
   audioEnabled = $("pkAudio").checked;
   try {
-    if (live) await changeSource(src);
+    if (pk.mode === "add" && live) await addSource(src);
+    else if (live) await changeSource(src);
     else await startLive(src);
   } catch (e) { console.error(e); toast((live ? "Erro ao alterar: " : "Erro ao iniciar: ") + e.message, 6000); T.log("ERRO share", e.message); }
 }
@@ -480,7 +487,7 @@ async function captureVideo(src) {
 async function startLive(src) {
   await ensureAudio(); audioCtx.resume();
   const track = await captureVideo(src);
-  live = { src, track, liveId: null, viewers: [], lastOut: null, appliedQ: { ...settings.q } };
+  live = { src, track, liveId: null, viewers: [], lastOut: null, appliedQ: { ...settings.q }, extras: [] };
   settings.lastSourceId = src.id; T.setSettings({ lastSourceId: src.id });   // o atalho global reusa esta tela
   $("liveVideo").srcObject = new MediaStream([track]);
   $("liveSourceName").textContent = src.name;
@@ -492,6 +499,7 @@ async function startLive(src) {
   try { await publish(); }
   catch (e) { await stopLive(); throw e; }
   $("myLiveItem").classList.remove("hidden");
+  renderHostGrid();
   showPanel("live");
   live.timers = [
     setInterval(liveStats, 1000),
@@ -528,6 +536,7 @@ async function publish() {
     encodings: [{ maxBitrate: q.ab * 1000, priority: "high", networkPriority: "high" }],
     stopTracks: false,      // a faixa da mixagem é reaproveitada entre transmissões
   });
+  for (const x of live.extras || []) await produceExtra(x);
 }
 
 async function produceVideo() {
@@ -536,7 +545,7 @@ async function produceVideo() {
   const codecs = live.device.rtpCapabilities.codecs.filter(c => c.kind === "video");
   const codec = codecs.find(c => c.mimeType.toLowerCase() === q.codec.toLowerCase()) || codecs.find(c => c.mimeType === "video/VP9") || codecs[0];
   live.vProducer = await live.transport.produce({
-    track: live.track, codec,
+    track: live.track, codec, appData: { slot: "v0", label: live.src.name },
     encodings: [{ maxBitrate: q.br * 1e6, maxFramerate: q.fps, priority: "high", networkPriority: "high" }],
     stopTracks: false,      // nós mesmos paramos a captura quando precisa
     codecOptions: { videoGoogleStartBitrate: Math.round(Math.min(q.br * 600, 12000)) },
@@ -595,6 +604,14 @@ async function changeSource(src) {
     } catch (e) { T.log("ERRO ajustar vídeo", e.message); }
   }
 
+  // 2b) Telas extras: mesmo codec/bitrate/fps da principal
+  for (const x of live.extras || []) {
+    try {
+      if (x.codec !== live.codec) await produceExtra(x);
+      else { const p = x.producer.rtpSender.getParameters(); p.encodings[0].maxBitrate = q.br * 1e6; p.encodings[0].maxFramerate = q.fps; await x.producer.rtpSender.setParameters(p); }
+    } catch (e) { T.log("ERRO ajustar tela extra", e.message); }
+  }
+
   // 3) Áudio: bitrate e quais apps
   if (live.aProducer && q.ab !== prev.ab) {
     try { const p = live.aProducer.rtpSender.getParameters(); p.encodings[0].maxBitrate = q.ab * 1000; await live.aProducer.rtpSender.setParameters(p); changed.push(`áudio ${q.ab} kbps`); }
@@ -616,15 +633,18 @@ async function stopLive() {
   try { await conn.req("stopLive"); } catch {}
   try { live.transport?.close(); } catch {}
   live.track?.stop();
+  for (const x of live.extras || []) x.track?.stop();
   stopAllCaptures();
   live = null;
+  renderHostGrid();
   $("myLiveItem").classList.add("hidden");
   $("liveVideo").srcObject = null;
   showPanel("home");
   renderLives(lives);
 }
 $("btnStopLive").onclick = stopLive;
-$("btnChangeSource").onclick = openPicker;
+$("btnChangeSource").onclick = () => openPicker();
+$("btnAddSource").onclick = () => openPicker({ mode: "add" });
 
 conn.on("viewers", (list) => {
   if (!live) return;
@@ -686,7 +706,8 @@ async function watchLive(l) {
   $("watchStats").classList.toggle("hidden", !settings.statsAuto);
   $("watchTitle").textContent = `${l.nick}${l.title ? " — " + l.title : ""}`;
   setWatchOverlay(`<div class="spinner"></div><div>Conectando à transmissão de ${esc(l.nick)}…</div>`);
-  watch = { liveId: l.id, nick: l.nick, consumers: [], last: null };
+  clearTiles();
+  watch = { liveId: l.id, nick: l.nick, tiles: new Map(), audio: null, solo: null, last: null };
   renderLives(lives);
   try {
     const r = await conn.req("watch", { liveId: l.id });
@@ -705,30 +726,102 @@ async function watchLive(l) {
     setWatchOverlay("Erro: " + e.message, true);
   }
 }
+// ---------- várias telas: cada uma é um "quadro" com liga/desliga ----------
+// Ligadas dividem a grade; desligadas viram miniatura (pausadas no servidor: não gastam internet).
+// Duplo clique amplia uma tela (as outras ligadas viram miniaturas ao vivo).
+function tileFor(slot) { return watch?.tiles.get(slot); }
+function addTile(slot, label, consumer) {
+  let t = watch.tiles.get(slot);
+  if (t) { try { t.consumer.close(); } catch {} t.consumer = consumer; t.video.srcObject = new MediaStream([consumer.track]); t.video.play().catch(() => {}); if (label) t.label = label; t.el.querySelector(".tlabel span").textContent = t.label; return t; }
+  const el = document.createElement("div");
+  el.className = "vtile"; el.dataset.slot = slot;
+  el.innerHTML = `<video autoplay muted playsinline></video>
+    <div class="tlabel"><span></span><button class="icon tiny" data-a="solo" title="Ampliar esta tela (duplo clique)">⤢</button><button class="icon tiny" data-a="off" title="Desligar esta tela (para de baixar)">⏻</button></div>
+    <div class="offmask">⏸ desligada · clique para ligar</div>`;
+  t = { slot, label: label || `Tela ${watch.tiles.size + 1}`, consumer, on: true, el, video: el.querySelector("video") };
+  el.querySelector(".tlabel span").textContent = t.label;
+  t.video.srcObject = new MediaStream([consumer.track]);
+  el.querySelector('[data-a="solo"]').onclick = (e) => { e.stopPropagation(); toggleSolo(slot); };
+  el.querySelector('[data-a="off"]').onclick = (e) => { e.stopPropagation(); setTileOn(slot, false); };
+  el.onclick = () => { const x = tileFor(slot); if (!x) return; if (!x.on) setTileOn(slot, true); else if (x.el.parentElement === $("vStrip")) toggleSolo(slot); };
+  el.ondblclick = (e) => { e.stopPropagation(); const x = tileFor(slot); if (x?.on && x.el.parentElement === $("vGrid")) { if (onTiles().length > 1) toggleSolo(slot); else $("btnFull").onclick(); } };
+  watch.tiles.set(slot, t);
+  return t;
+}
+function removeTile(slot) {
+  const t = watch?.tiles.get(slot); if (!t) return;
+  try { t.consumer.close(); } catch {}
+  t.el.remove(); watch.tiles.delete(slot);
+  if (watch.solo === slot) watch.solo = null;
+}
+function clearTiles() {
+  if (watch) { for (const s of [...watch.tiles.keys()]) removeTile(s); try { watch.audio?.close(); } catch {} watch.audio = null; }
+  $("vGrid").innerHTML = ""; $("vStrip").innerHTML = ""; $("watchAudio").srcObject = null;
+}
+const onTiles = () => [...(watch?.tiles.values() || [])].filter(t => t.on);
+async function setTileOn(slot, on) {
+  const t = tileFor(slot); if (!t || t.on === on) return;
+  if (!on && onTiles().length === 1 && watch.tiles.size > 1) toast("Essa é a única tela ligada. Ligue outra antes, ou ela fica desligada.");
+  t.on = on;
+  try {
+    if (on) { t.consumer.resume(); await conn.req("resume", { consumerId: t.consumer.id }); }
+    else { t.consumer.pause(); await conn.req("pause", { consumerId: t.consumer.id }); if (watch.solo === slot) watch.solo = null; }
+  } catch (e) { T.log("ERRO liga/desliga tela", e.message); }
+  layoutTiles();
+}
+function toggleSolo(slot) {
+  const t = tileFor(slot); if (!t) return;
+  if (!t.on) { setTileOn(slot, true); }
+  watch.solo = watch.solo === slot ? null : slot;
+  layoutTiles();
+}
+function layoutTiles() {
+  if (!watch) return;
+  const all = [...watch.tiles.values()].sort((a, b) => a.slot.localeCompare(b.slot));
+  let grid = all.filter(t => t.on), strip = all.filter(t => !t.on);
+  if (watch.solo && grid.some(t => t.slot === watch.solo) && grid.length > 1) {
+    strip = [...grid.filter(t => t.slot !== watch.solo), ...strip];
+    grid = grid.filter(t => t.slot === watch.solo);
+  }
+  for (const t of grid) { if (t.el.parentElement !== $("vGrid")) $("vGrid").appendChild(t.el); t.el.classList.remove("off", "mini"); }
+  for (const t of strip) { if (t.el.parentElement !== $("vStrip")) $("vStrip").appendChild(t.el); t.el.classList.toggle("off", !t.on); t.el.classList.add("mini"); }
+  for (const t of all) { t.el.classList.toggle("solo", watch.solo === t.slot && grid.length === 1 && all.length > 1); t.video.play().catch(() => {}); }
+  $("vGrid").dataset.n = String(grid.length);
+  $("vStrip").classList.toggle("hidden", strip.length === 0);
+  $("watchStage").classList.toggle("multi", all.length > 1);
+  $("watchStage").classList.toggle("hasstrip", strip.length > 0);
+  const noneOn = all.length > 0 && grid.length === 0;
+  $("vEmpty").classList.toggle("hidden", !noneOn);
+}
+
 async function consumeAll() {
   if (!watch) return;
-  const list = await conn.req("consume", { rtpCapabilities: watch.device.rtpCapabilities });
-  watch.consumers.forEach(c => c.close());
-  watch.consumers = [];
+  const r = await conn.req("consume", { rtpCapabilities: watch.device.rtpCapabilities, incremental: true });
+  const oldServer = Array.isArray(r);              // servidor de versão antiga recria tudo
+  const list = oldServer ? r : r.added;
+  if (oldServer) clearTiles();
+  let n = watch.tiles.size;
   for (const p of list) {
     const c = await watch.transport.consume({ id: p.id, producerId: p.producerId, kind: p.kind, rtpParameters: p.rtpParameters });
-    watch.consumers.push(c);
+    if (p.kind === "audio") {
+      try { watch.audio?.close(); } catch {}
+      watch.audio = c;
+      const a = $("watchAudio"); a.srcObject = new MediaStream([c.track]); a.volume = +$("watchVol").value; a.play().catch(() => {});
+    } else addTile(p.slot || "video", p.label || `Tela ${++n}`, c);
+    await conn.req("resume", { consumerId: c.id });
   }
-  const v = $("watchVideo");
-  v.srcObject = new MediaStream(watch.consumers.map(c => c.track));
-  for (const c of watch.consumers) await conn.req("resume", { consumerId: c.id });
-  v.volume = +$("watchVol").value;
-  try { await v.play(); } catch {}
-  const hasVideo = watch.consumers.some(c => c.kind === "video");
-  if (hasVideo) setWatchOverlay("");
+  if (!oldServer) for (const s of [...watch.tiles.keys()]) if (!r.slots.includes(s)) removeTile(s);
+  layoutTiles();
+  if (watch.tiles.size) setWatchOverlay("");
   else setWatchOverlay(`<div class="spinner"></div><div>Aguardando o vídeo…</div>`);
 }
 conn.on("newProducer", ({ liveId }) => { if (watch && watch.liveId === liveId) consumeAll().catch(e => console.warn(e)); });
+conn.on("producerClosed", ({ liveId, slot }) => { if (watch && watch.liveId === liveId) { removeTile(slot); layoutTiles(); } });
 conn.on("liveEnded", ({ liveId, reason }) => {
   if (!watch || watch.liveId !== liveId) return;
   const nick = watch.nick;
   leaveWatch(true);
-  $("watchVideo").srcObject = null;
+  clearTiles();
   if (reason === "caiu" || reason === "reiniciou") { setWatchOverlay(`<div class="spinner"></div><div>A conexão de ${esc(nick)} caiu. Esperando voltar…</div>`); waitForNick(nick); }
   else setWatchOverlay(`${nick} encerrou a transmissão.`, true);
 });
@@ -736,10 +829,10 @@ conn.on("liveEnded", ({ liveId, reason }) => {
 function leaveWatch(keepPanel) {
   if (!watch) return;
   clearInterval(watch.timer);
+  if (!keepPanel) clearTiles();
   try { watch.transport?.close(); } catch {}
   conn.req("stopWatching").catch(() => {});
   watch = null;
-  if (!keepPanel) { $("watchVideo").srcObject = null; }
   renderLives(lives);
 }
 $("btnLeave").onclick = () => { pendingNick = null; setTheater(false); leaveWatch(); showPanel("home"); };
@@ -747,37 +840,47 @@ $("btnLeave").onclick = () => { pendingNick = null; setTheater(false); leaveWatc
 async function watchStats() {
   if (!watch?.transport) return;
   const stats = await watch.transport.getStats();
-  let inV = null, inA = null, pair = null;
+  const vids = []; let inA = null, pair = null;
   stats.forEach(r => {
-    if (r.type === "inbound-rtp" && r.kind === "video") inV = r;
+    if (r.type === "inbound-rtp" && r.kind === "video") vids.push(r);
     if (r.type === "inbound-rtp" && r.kind === "audio") inA = r;
     if (r.type === "candidate-pair" && r.nominated) pair = r;
   });
-  if (!inV) return;
-  let br = 0;
-  if (watch.last) br = (inV.bytesReceived - watch.last.b) * 8 / ((inV.timestamp - watch.last.t) / 1000);
-  watch.last = { b: inV.bytesReceived, t: inV.timestamp };
-  const codec = inV.codecId && stats.get(inV.codecId);
+  if (!vids.length) return;
+  watch.last ||= {};
+  let total = 0;
+  const lines = [];
+  for (const v of vids) {
+    const prev = watch.last[v.id];
+    const br = prev ? (v.bytesReceived - prev.b) * 8 / ((v.timestamp - prev.t) / 1000) : 0;
+    watch.last[v.id] = { b: v.bytesReceived, t: v.timestamp };
+    const tile = [...watch.tiles.values()].find(t => t.consumer.track.id === v.trackIdentifier);
+    if (!tile) continue;              // faixa interna do servidor (medição de banda), não é uma tela
+    total += br;
+    if (!tile.on) continue;
+    const codec = v.codecId && stats.get(v.codecId);
+    lines.push(`${watch.tiles.size > 1 ? tile.label + ": " : ""}${v.frameWidth || "?"}x${v.frameHeight || "?"} @ ${Math.round(v.framesPerSecond || 0)} fps · ${codec ? codec.mimeType.split("/")[1] : "?"} · ${fmtBits(br)}`);
+  }
+  const lost = vids.reduce((a, v) => a + Math.max(0, v.packetsLost || 0), 0), dropped = vids.reduce((a, v) => a + (v.framesDropped || 0), 0);
+  const v0 = vids[0];
+  const jb = v0.jitterBufferEmittedCount ? Math.round(v0.jitterBufferDelay / v0.jitterBufferEmittedCount * 1000) : null;
   const ac = inA?.codecId && stats.get(inA.codecId);
-  const jb = inV.jitterBufferEmittedCount ? Math.round(inV.jitterBufferDelay / inV.jitterBufferEmittedCount * 1000) : null;
-  const txt =
-    `${inV.frameWidth || "?"}x${inV.frameHeight || "?"} @ ${Math.round(inV.framesPerSecond || 0)} fps\n` +
-    `Vídeo: ${codec ? codec.mimeType.split("/")[1] : "?"} · ${fmtBits(br)}${inV.decoderImplementation ? " · " + inV.decoderImplementation : ""}\n` +
+  const txt = lines.join("\n") + "\n" +
+    (watch.tiles.size > 1 ? `Total recebido: ${fmtBits(total)}\n` : "") +
     `Áudio: ${ac ? `opus ${ac.channels || 2}ch` : "—"}\n` +
-    `Perdidos: ${Math.max(0, inV.packetsLost || 0)} pacotes · ${inV.framesDropped || 0} quadros\n` +
+    `Perdidos: ${lost} pacotes · ${dropped} quadros\n` +
     (pair?.currentRoundTripTime != null ? `Ping até o servidor: ${Math.round(pair.currentRoundTripTime * 1000)} ms\n` : "") +
     (jb != null ? `Buffer: ${jb} ms` : "");
   $("watchStats").textContent = txt;
   if (appInfo.autotest) T.log("VIEWER", txt.replace(/\n/g, " | "));
 }
 
-// Controles do player
-const wv = $("watchVideo");
-$("watchVol").oninput = () => { wv.volume = +$("watchVol").value; wv.muted = false; $("btnMute").textContent = wv.volume ? "🔊" : "🔇"; };
-$("btnMute").onclick = () => { wv.muted = !wv.muted; $("btnMute").textContent = wv.muted ? "🔇" : "🔊"; };
+// Controles do player (o som vem num elemento de áudio separado das telas)
+const wa = $("watchAudio");
+$("watchVol").oninput = () => { wa.volume = +$("watchVol").value; wa.muted = false; $("btnMute").textContent = wa.volume ? "🔊" : "🔇"; };
+$("btnMute").onclick = () => { wa.muted = !wa.muted; $("btnMute").textContent = wa.muted ? "🔇" : "🔊"; };
 $("btnStats").onclick = () => $("watchStats").classList.toggle("hidden");
 $("btnFull").onclick = () => document.fullscreenElement ? document.exitFullscreen() : $("watchStage").requestFullscreen();
-wv.ondblclick = () => $("btnFull").onclick();
 document.addEventListener("keydown", (e) => {
   if (e.target.tagName === "INPUT") return;
   if ($("pWatch").classList.contains("hidden")) return;
@@ -825,6 +928,22 @@ async function autotest() {
   } else if (appInfo.autotest === "theater") {
     while (!lives.length) await sleep(500);
     watchLive(lives[0]); await sleep(1500); setTheater(true);
+  } else if (appInfo.autotest === "multihost") {
+    const srcs = await T.getSources(); const screens = srcs.filter(s => s.type === "screen");
+    audioEnabled = true;
+    await startLive(screens[0]);
+    await addSource(srcs.find(s => s.name.startsWith("Animacao")) || screens[1]);
+    T.log("MULTI host com", 1 + live.extras.length, "telas"); await sleep(3000); await T.shot("host-duas");
+    await sleep(30000); await removeSource("v1"); T.log("MULTI tela extra removida");
+  } else if (appInfo.autotest === "multiview") {
+    while (!lives.length) await sleep(500);
+    watchLive(lives[0]); $("watchStats").classList.remove("hidden");
+    await sleep(6000); T.log("MULTI viewer telas:", watch.tiles.size, [...watch.tiles.values()].map(t => t.label + "=" + t.consumer.track.id.slice(0, 8)).join(" + "));
+    T.log("SHOT ambas ligadas"); await sleep(2500); await T.shot("view-ambas"); await sleep(2000);
+    await setTileOn("v1", false); T.log("MULTI desliguei v1 / SHOT miniatura"); await sleep(2500); await T.shot("view-desligada"); await sleep(2000);
+    await setTileOn("v1", true); toggleSolo("v0"); T.log("MULTI liguei v1 e ampliei v0 / SHOT foco"); await sleep(2500); await T.shot("view-foco"); await sleep(2000);
+  } else if (appInfo.autotest === "themeedit") {
+    openThemeEditor();
   } else if (appInfo.autotest === "settings") {
     $("btnSettings").click();
   } else if (appInfo.autotest === "livepicker") {
@@ -997,49 +1116,91 @@ $("btnRoom").onclick = toggleRoom;
 $("roomClose").onclick = toggleRoom;
 // Janela flutuante (picture-in-picture): fica por cima do jogo/outros programas
 $("btnPip").onclick = async () => {
-  const v = $("watchVideo");
+  const v = (watch && (tileFor(watch.solo) || onTiles()[0]))?.video;
+  if (!v) return toast("Nenhuma tela ligada para abrir na janela flutuante.");
   try { if (document.pictureInPictureElement) await document.exitPictureInPicture(); else await v.requestPictureInPicture(); }
   catch (e) { toast("Não deu para abrir a janela flutuante: " + e.message); }
 };
 
 // =====================================================================
-//  Aparência (temas, cor de destaque, densidade, lado da barra)
+//  Aparência: temas prontos + tema personalizado (cores, fundo, cantos, tamanho, fonte)
 // =====================================================================
+// Cada cor que o app usa. O editor mostra todas, nesta ordem.
+const COLOR_FIELDS = [
+  ["bg", "Fundo do app"], ["bg2", "Barra lateral"], ["panel", "Painéis e cartões"], ["panel2", "Painéis em destaque"],
+  ["panel3", "Botões secundários"], ["line", "Bordas e divisórias"], ["text", "Texto"], ["muted", "Texto secundário"],
+  ["go", "Cor principal (botões de ação)"], ["accent", "Cor de destaque (links, seleção)"], ["bad", "AO VIVO / perigo"],
+  ["warn", "Avisos"], ["ok", "Online / sucesso"],
+];
+const BASE = { bad: "#e5484d", warn: "#f0b232", ok: "#23a55a" };
 const THEMES = {
-  padrao:   { name: "Padrão",     bg: "#111214", bg2: "#18191c", panel: "#1e1f22", panel2: "#2b2d31", panel3: "#35373c", text: "#ececee", muted: "#9a9ca3", line: "#000000" },
-  meianoite:{ name: "Meia-noite", bg: "#0b1020", bg2: "#10172b", panel: "#151d35", panel2: "#1d2745", panel3: "#283357", text: "#e6ebff", muted: "#8d98bd", line: "#060912" },
-  amoled:   { name: "AMOLED",     bg: "#000000", bg2: "#050505", panel: "#0c0c0c", panel2: "#161616", panel3: "#222222", text: "#f2f2f2", muted: "#8a8a8a", line: "#000000" },
-  ameixa:   { name: "Ameixa",     bg: "#151019", bg2: "#1b1420", panel: "#221a29", panel2: "#2e2337", panel3: "#3a2d46", text: "#efe7f5", muted: "#a596b3", line: "#0b070e" },
-  claro:    { name: "Claro",      bg: "#eef0f3", bg2: "#e3e6ea", panel: "#ffffff", panel2: "#f1f2f4", panel3: "#dfe2e6", text: "#1d1f24", muted: "#5d6370", line: "#c9cdd4" },
+  neon:     { name: "Neon",       bg: "#0a0612", bg2: "#100a1c", panel: "#171026", panel2: "#221839", panel3: "#2f2250", text: "#f1eaff", muted: "#a99cc8", line: "#05030a", go: "#b154d6", accent: "#8099fd", bad: "#ff4d79", warn: "#f0b232", ok: "#5fe3b0" },
+  padrao:   { name: "Padrão",     bg: "#111214", bg2: "#18191c", panel: "#1e1f22", panel2: "#2b2d31", panel3: "#35373c", text: "#ececee", muted: "#9a9ca3", line: "#000000", go: "#1f9d6b", accent: "#5865f2", ...BASE },
+  meianoite:{ name: "Meia-noite", bg: "#0b1020", bg2: "#10172b", panel: "#151d35", panel2: "#1d2745", panel3: "#283357", text: "#e6ebff", muted: "#8d98bd", line: "#060912", go: "#3b82f6", accent: "#60a5fa", ...BASE },
+  amoled:   { name: "AMOLED",     bg: "#000000", bg2: "#050505", panel: "#0c0c0c", panel2: "#161616", panel3: "#222222", text: "#f2f2f2", muted: "#8a8a8a", line: "#000000", go: "#1f9d6b", accent: "#5865f2", ...BASE },
+  ameixa:   { name: "Ameixa",     bg: "#151019", bg2: "#1b1420", panel: "#221a29", panel2: "#2e2337", panel3: "#3a2d46", text: "#efe7f5", muted: "#a596b3", line: "#0b070e", go: "#c0569b", accent: "#a78bfa", ...BASE },
+  claro:    { name: "Claro",      bg: "#eef0f3", bg2: "#e3e6ea", panel: "#ffffff", panel2: "#f1f2f4", panel3: "#dfe2e6", text: "#1d1f24", muted: "#5d6370", line: "#c9cdd4", go: "#1f9d6b", accent: "#5865f2", ...BASE },
 };
-const ACCENTS = ["#1f9d6b", "#5865f2", "#8b5cf6", "#ec4899", "#e5484d", "#f97316", "#eab308", "#06b6d4"];
+const DEFAULT_LOOK = { radius: 1, scale: 1, font: "Segoe UI", bgImage: null, bgDim: 0.45, panelAlpha: 0.82, blur: 10 };
+const FONTS = ["Segoe UI", "Segoe UI Variable Display", "Bahnschrift", "Trebuchet MS", "Verdana", "Tahoma", "Georgia", "Consolas", "Cascadia Code", "Comic Sans MS"];
+const ACCENTS = ["#b154d6", "#8099fd", "#1f9d6b", "#5865f2", "#ec4899", "#e5484d", "#f97316", "#eab308", "#06b6d4"];
+
 function shade(hex, amt) {               // clareia/escurece uma cor (#rrggbb)
   const n = parseInt(hex.slice(1), 16), f = (c) => Math.max(0, Math.min(255, Math.round(c + amt * 255)));
   return "#" + [f(n >> 16), f((n >> 8) & 255), f(n & 255)].map(x => x.toString(16).padStart(2, "0")).join("");
 }
+function rgba(hex, a) { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
+const isLight = (hex) => { const n = parseInt(hex.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) > 150; };
+
+// Tema efetivo: um pronto (com a cor de destaque escolhida por cima) ou o personalizado
+function currentTheme() {
+  if (settings.theme === "custom" && settings.custom) return { ...THEMES.neon, ...DEFAULT_LOOK, ...settings.custom };
+  const t = { ...(THEMES[settings.theme] || THEMES.neon), ...DEFAULT_LOOK };
+  if (settings.accent) t.go = settings.accent;
+  return t;
+}
 function applyAppearance() {
-  const t = THEMES[settings.theme] || THEMES.padrao, r = document.documentElement.style;
-  for (const k of ["bg", "bg2", "panel", "panel2", "panel3", "text", "muted", "line"]) r.setProperty("--" + k, t[k]);
-  const acc = settings.accent || "#1f9d6b";
-  r.setProperty("--go", acc); r.setProperty("--go2", shade(acc, 0.08)); r.setProperty("--accent", acc);
-  document.body.classList.toggle("light", settings.theme === "claro");
+  const t = currentTheme(), r = document.documentElement.style;
+  const img = t.bgImage;
+  for (const [k] of COLOR_FIELDS) r.setProperty("--" + k, t[k]);
+  r.setProperty("--go2", shade(t.go, 0.08));
+  // Com imagem de fundo, os painéis ficam translúcidos (e desfocam o que está atrás)
+  if (img) for (const k of ["bg2", "panel", "panel2"]) r.setProperty("--" + k, rgba(t[k], t.panelAlpha));
+  r.setProperty("--bgimg", img ? `linear-gradient(rgba(0,0,0,${t.bgDim}), rgba(0,0,0,${t.bgDim})), url("${img}")` : "none");
+  r.setProperty("--blur", img ? `${t.blur}px` : "0px");
+  r.setProperty("--r", String(t.radius));
+  r.setProperty("--font", `"${String(t.font).replace(/"/g, "")}"`);
+  T.setZoom?.(t.scale || 1);
+  document.body.classList.toggle("light", isLight(t.bg));
+  document.body.classList.toggle("bgimage", !!img);
   document.body.classList.toggle("compact", settings.density === "compact");
   document.body.classList.toggle("side-right", settings.side === "right");
 }
+
+// ---------- seção "Aparência" das Configurações ----------
 function renderAppearanceUI() {
-  $("stThemes").innerHTML = Object.entries(THEMES).map(([id, t]) => `
-    <button class="theme ${(settings.theme || "padrao") === id ? "sel" : ""}" data-theme="${id}" style="background:${t.bg};color:${t.text};border-color:${t.panel3}">
-      <span class="tp" style="background:${t.panel}"></span><span class="ta" style="background:${settings.accent || "#1f9d6b"}"></span>${t.name}</button>`).join("");
-  $("stThemes").querySelectorAll(".theme").forEach(b => b.onclick = () => { settings.theme = b.dataset.theme; T.setSettings({ theme: settings.theme }); applyAppearance(); renderAppearanceUI(); });
-  $("stAccents").innerHTML = ACCENTS.map(c => `<button class="sw ${(settings.accent || "#1f9d6b") === c ? "sel" : ""}" data-c="${c}" style="background:${c}"></button>`).join("");
+  const all = { ...THEMES, ...(settings.custom ? { custom: { name: "Personalizado", ...THEMES.neon, ...settings.custom } } : {}) };
+  const cur = settings.theme || "neon";
+  $("stThemes").innerHTML = Object.entries(all).map(([id, t]) => `
+    <button class="theme ${cur === id ? "sel" : ""}" data-theme="${id}" style="background:${t.bg};color:${t.text};border-color:${t.panel3}">
+      <span class="tp" style="background:${t.panel}"></span><span class="ta" style="background:${id === "custom" ? t.go : (settings.accent || t.go)}"></span>${esc(t.name)}</button>`).join("");
+  $("stThemes").querySelectorAll(".theme").forEach(b => b.onclick = () => {
+    settings.theme = b.dataset.theme; T.setSettings({ theme: settings.theme }); applyAppearance(); renderAppearanceUI();
+  });
+  const accNow = currentTheme().go;
+  $("stAccents").innerHTML = ACCENTS.map(c => `<button class="sw ${accNow === c ? "sel" : ""}" data-c="${c}" style="background:${c}"></button>`).join("");
   $("stAccents").querySelectorAll(".sw").forEach(b => b.onclick = () => setAccent(b.dataset.c));
-  $("stAccentCustom").value = settings.accent || "#1f9d6b";
+  $("stAccentCustom").value = accNow;
   $("stDensity").value = settings.density || "normal";
   $("stSide").value = settings.side || "left";
   $("stTheaterAuto").checked = !!settings.theaterAuto;
   $("stStatsAuto").checked = !!settings.statsAuto;
 }
-function setAccent(c) { settings.accent = c; T.setSettings({ accent: c }); applyAppearance(); renderAppearanceUI(); }
+function setAccent(c) {
+  if (settings.theme === "custom") { settings.custom.go = c; T.setSettings({ custom: settings.custom }); }
+  else { settings.accent = c; T.setSettings({ accent: c }); }
+  applyAppearance(); renderAppearanceUI();
+}
 $("stAccentCustom").oninput = (e) => setAccent(e.target.value);
 $("stDensity").onchange = (e) => { settings.density = e.target.value; T.setSettings({ density: settings.density }); applyAppearance(); };
 $("stSide").onchange = (e) => { settings.side = e.target.value; T.setSettings({ side: settings.side }); applyAppearance(); };
@@ -1047,6 +1208,91 @@ $("stTheaterAuto").onchange = (e) => { settings.theaterAuto = e.target.checked; 
 $("stStatsAuto").onchange = (e) => { settings.statsAuto = e.target.checked; T.setSettings({ statsAuto: settings.statsAuto }); };
 $("btnSettings").addEventListener("click", () => { renderAppearanceUI(); renderUpdateUI(); });
 
+// ---------- Editor de tema (tudo configurável, com prévia ao vivo no próprio app) ----------
+let saveCustomT;
+function saveCustom() { clearTimeout(saveCustomT); saveCustomT = setTimeout(() => T.setSettings({ custom: settings.custom, theme: "custom" }), 300); }
+function editCustom(patch) {
+  settings.custom = { ...currentTheme(), ...(settings.custom || {}), ...patch };
+  settings.theme = "custom";
+  applyAppearance(); saveCustom();
+}
+function openThemeEditor() {
+  if (settings.theme !== "custom") { settings.custom = { ...currentTheme(), name: "Personalizado" }; settings.theme = "custom"; applyAppearance(); saveCustom(); }
+  renderThemeEditor();
+  $("themeEditor").classList.remove("hidden");
+}
+function renderThemeEditor() {
+  const t = currentTheme();
+  $("teBase").innerHTML = `<option value="">Começar de um tema pronto…</option>` + Object.entries(THEMES).map(([id, x]) => `<option value="${id}">${x.name}</option>`).join("");
+  $("teColors").innerHTML = COLOR_FIELDS.map(([k, label]) => `
+    <label class="tecolor"><input type="color" data-k="${k}" value="${t[k]}"><span>${label}</span><code>${t[k]}</code></label>`).join("");
+  $("teColors").querySelectorAll("input[type=color]").forEach(i => i.oninput = () => {
+    i.parentElement.querySelector("code").textContent = i.value; editCustom({ [i.dataset.k]: i.value });
+  });
+  $("teRadius").value = t.radius; $("teRadiusL").textContent = Math.round(t.radius * 100) + "%";
+  $("teScale").value = t.scale;   $("teScaleL").textContent = Math.round(t.scale * 100) + "%";
+  $("teFont").innerHTML = FONTS.map(f => `<option ${f === t.font ? "selected" : ""} style="font-family:'${f}'">${f}</option>`).join("") +
+    (FONTS.includes(t.font) ? "" : `<option selected>${esc(t.font)}</option>`);
+  $("teFontCustom").value = FONTS.includes(t.font) ? "" : t.font;
+  $("teBgPreview").style.backgroundImage = t.bgImage ? `url("${t.bgImage}")` : "none";
+  $("teBgPreview").textContent = t.bgImage ? "" : "Sem imagem";
+  $("teBgRemove").disabled = !t.bgImage;
+  for (const [id, k, mul, suf] of [["teBgDim", "bgDim", 100, "%"], ["teAlpha", "panelAlpha", 100, "%"], ["teBlur", "blur", 1, "px"]]) {
+    $(id).value = t[k]; $(id + "L").textContent = Math.round(t[k] * mul) + suf; $(id).disabled = !t.bgImage;
+  }
+  $("teName").value = t.name || "Personalizado";
+}
+$("teBase").onchange = (e) => { if (!e.target.value) return; const keep = { bgImage: currentTheme().bgImage }; settings.custom = { ...THEMES[e.target.value], ...DEFAULT_LOOK, ...keep, name: "Personalizado" }; editCustom({}); renderThemeEditor(); };
+$("teRadius").oninput = (e) => { $("teRadiusL").textContent = Math.round(e.target.value * 100) + "%"; editCustom({ radius: +e.target.value }); };
+$("teScale").onchange = (e) => editCustom({ scale: +e.target.value });
+$("teScale").oninput = (e) => { $("teScaleL").textContent = Math.round(e.target.value * 100) + "%"; };
+$("teFont").onchange = (e) => editCustom({ font: e.target.value });
+$("teFontCustom").onchange = (e) => { if (e.target.value.trim()) editCustom({ font: e.target.value.trim().slice(0, 60) }); };
+$("teName").oninput = (e) => editCustom({ name: e.target.value.slice(0, 24) || "Personalizado" });
+$("teBgDim").oninput = (e) => { $("teBgDimL").textContent = Math.round(e.target.value * 100) + "%"; editCustom({ bgDim: +e.target.value }); };
+$("teAlpha").oninput = (e) => { $("teAlphaL").textContent = Math.round(e.target.value * 100) + "%"; editCustom({ panelAlpha: +e.target.value }); };
+$("teBlur").oninput = (e) => { $("teBlurL").textContent = e.target.value + "px"; editCustom({ blur: +e.target.value }); };
+// Imagem de fundo: reduz para no máximo 1920 px (JPEG) para não pesar
+$("teBgPick").onclick = () => $("teBgFile").click();
+$("teBgFile").onchange = async (e) => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  try {
+    const bmp = await createImageBitmap(f);
+    const k = Math.min(1, 1920 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement("canvas"); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    editCustom({ bgImage: c.toDataURL("image/jpeg", 0.85) }); renderThemeEditor();
+  } catch (err) { toast("Não consegui abrir essa imagem: " + err.message); }
+};
+$("teBgRemove").onclick = () => { editCustom({ bgImage: null }); renderThemeEditor(); };
+$("teReset").onclick = () => { settings.custom = { ...THEMES.neon, ...DEFAULT_LOOK, name: "Personalizado" }; editCustom({}); renderThemeEditor(); };
+// Compartilhar: o tema vira um código de texto que dá para mandar no Discord/WhatsApp
+$("teExport").onclick = async () => {
+  const t = { ...currentTheme() };
+  if (!$("teExportImg").checked) delete t.bgImage;
+  const code = "TRANSMITADA-TEMA:" + btoa(unescape(encodeURIComponent(JSON.stringify(t))));
+  await T.copy(code);
+  toast(t.bgImage ? `Código copiado (com imagem, ${Math.round(code.length / 1024)} KB).` : "Código do tema copiado! Mande para os amigos.");
+};
+$("teImport").onclick = () => {
+  const raw = $("teImportCode").value.trim();
+  try {
+    const m = raw.match(/TRANSMITADA-TEMA:([A-Za-z0-9+/=]+)/);
+    if (!m) throw new Error("não parece um código de tema");
+    const t = JSON.parse(decodeURIComponent(escape(atob(m[1]))));
+    const clean = {};
+    for (const [k] of COLOR_FIELDS) if (/^#[0-9a-f]{6}$/i.test(t[k] || "")) clean[k] = t[k];
+    for (const k of ["radius", "scale", "bgDim", "panelAlpha", "blur"]) if (typeof t[k] === "number" && isFinite(t[k])) clean[k] = t[k];
+    if (typeof t.font === "string") clean.font = t.font.slice(0, 60);
+    if (typeof t.name === "string") clean.name = t.name.slice(0, 24);
+    if (typeof t.bgImage === "string" && t.bgImage.startsWith("data:image/")) clean.bgImage = t.bgImage;
+    settings.custom = { ...THEMES.neon, ...DEFAULT_LOOK, ...clean };
+    editCustom({}); renderThemeEditor(); $("teImportCode").value = "";
+    toast(`Tema "${clean.name || "Personalizado"}" aplicado!`);
+  } catch (e) { toast("Código inválido: " + e.message); }
+};
+$("btnEditTheme").onclick = openThemeEditor;
+$("teClose").onclick = $("teDone").onclick = () => { $("themeEditor").classList.add("hidden"); renderAppearanceUI(); };
 // =====================================================================
 //  Atualização automática
 // =====================================================================
@@ -1079,3 +1325,64 @@ $("updBtn").onclick = async () => {
   await T.updateInstall();
 };
 applyAppearance();
+
+// =====================================================================
+//  Várias telas na mesma transmissão (quem transmite)
+// =====================================================================
+const MAX_SOURCES = 4;
+async function produceExtra(x) {
+  const q = settings.q;
+  if (x.producer) { try { x.producer.close(); } catch {} x.producer = null; }
+  const codecs = live.device.rtpCapabilities.codecs.filter(c => c.kind === "video");
+  const codec = codecs.find(c => c.mimeType.toLowerCase() === q.codec.toLowerCase()) || codecs.find(c => c.mimeType === "video/VP9") || codecs[0];
+  x.producer = await live.transport.produce({
+    track: x.track, codec, appData: { slot: x.slot, label: x.src.name },
+    encodings: [{ maxBitrate: q.br * 1e6, maxFramerate: q.fps, priority: "high", networkPriority: "high" }],
+    stopTracks: false, codecOptions: { videoGoogleStartBitrate: Math.round(Math.min(q.br * 600, 12000)) },
+  });
+  x.codec = codec.mimeType.split("/")[1];
+}
+async function addSource(src) {
+  if (!live) return startLive(src);
+  if (1 + live.extras.length >= MAX_SOURCES) return toast(`Máximo de ${MAX_SOURCES} telas por transmissão.`);
+  if (src.id === live.src.id || live.extras.some(x => x.src.id === src.id)) return toast("Essa tela já está na transmissão.");
+  const used = new Set(["v0", ...live.extras.map(x => x.slot)]);
+  const slot = ["v1", "v2", "v3"].find(s => !used.has(s));
+  const x = { slot, src, track: await captureVideo(src) };
+  x.track.onended = () => { toast(`"${src.name}" foi fechada e saiu da transmissão.`); removeSource(slot); };
+  try { await produceExtra(x); }
+  catch (e) { x.track.stop(); throw e; }
+  live.extras.push(x);
+  renderHostGrid();
+  conn.req("updateLive", { info: { sources: 1 + live.extras.length } }).catch(() => {});
+  toast(`＋ "${src.name}" adicionada (${1 + live.extras.length} telas). Cada tela usa o próprio bitrate do seu upload.`, 5000);
+  T.log("tela extra adicionada", slot, src.name);
+}
+async function removeSource(slot) {
+  if (!live) return;
+  const i = live.extras.findIndex(x => x.slot === slot); if (i < 0) return;
+  const [x] = live.extras.splice(i, 1);
+  try { x.producer?.close(); } catch {}
+  x.track?.stop();
+  conn.req("closeProducer", { slot }).catch(() => {});
+  conn.req("updateLive", { info: { sources: 1 + live.extras.length } }).catch(() => {});
+  renderHostGrid();
+}
+// Prévia de quem transmite: a tela principal + as extras em grade
+function renderHostGrid() {
+  const grid = $("hostGrid");
+  grid.querySelectorAll(".htile.extra").forEach(el => el.remove());
+  const extras = live?.extras || [];
+  for (const x of extras) {
+    const el = document.createElement("div");
+    el.className = "htile extra";
+    el.innerHTML = `<video autoplay muted playsinline></video><div class="tlabel"><span></span><button class="icon tiny" title="Tirar da transmissão">✕</button></div>`;
+    el.querySelector("video").srcObject = new MediaStream([x.track]);
+    el.querySelector(".tlabel span").textContent = x.src.name;
+    el.querySelector("button").onclick = () => removeSource(x.slot);
+    grid.appendChild(el);
+  }
+  grid.dataset.n = String(1 + extras.length);
+  $("hostMainLabel").textContent = live ? live.src.name + (extras.length ? " (principal)" : "") : "";
+  $("btnAddSource").disabled = !live || 1 + extras.length >= MAX_SOURCES;
+}

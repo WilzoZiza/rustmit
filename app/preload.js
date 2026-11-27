@@ -1,5 +1,5 @@
 "use strict";
-const { contextBridge, ipcRenderer } = require("electron");
+const { contextBridge, ipcRenderer, webFrame } = require("electron");
 
 let portResolve;
 ipcRenderer.on("audio:port", (e) => {
@@ -18,6 +18,8 @@ contextBridge.exposeInMainWorld("transmitada", {
   setShortcut: (accel) => ipcRenderer.invoke("shortcut:set", accel),
   onShortcut: (fn) => ipcRenderer.on("shortcut:fired", () => fn()),
   notify: (title, body) => ipcRenderer.send("notify", { title, body }),
+  shot: (name) => ipcRenderer.invoke("debug:shot", name),
+  setZoom: (f) => { const z = Math.min(1.5, Math.max(0.7, +f || 1)); if (Math.abs(webFrame.getZoomFactor() - z) > 0.001) webFrame.setZoomFactor(z); },
   updateStatus: () => ipcRenderer.invoke("update:status"),
   updateCheck: () => ipcRenderer.invoke("update:check"),
   updateInstall: () => ipcRenderer.invoke("update:install"),

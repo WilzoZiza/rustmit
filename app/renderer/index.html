@@ -11,7 +11,7 @@
 <!-- ================= LOGIN ================= -->
 <section id="vLogin" class="view login">
   <form class="card" id="loginForm" autocomplete="off">
-    <div class="brand"><span class="logo">●</span> Transmitada</div>
+    <div class="brand"><img class="logo" src="logo.png" alt=""> Transmitada</div>
     <p class="muted">Entre no servidor do seu grupo.</p>
     <label>Servidor<input id="lServer" placeholder="ex.: 123.45.67.89:7000" required></label>
     <label>Senha do grupo<input id="lPass" type="password" required></label>
@@ -28,7 +28,7 @@
 <!-- ================= APP ================= -->
 <section id="vApp" class="view app hidden">
   <aside class="side">
-    <div class="brand small"><span class="logo">●</span> Transmitada <span class="ver" id="appVer"></span></div>
+    <div class="brand small"><img class="logo" src="logo.png" alt=""> Transmitada <span class="ver" id="appVer"></span></div>
     <div class="updbar hidden" id="updBar"><span id="updText" class="grow"></span><button class="go tiny hidden" id="updBtn">Reiniciar e atualizar</button></div>
     <button class="golive" id="btnGoLive">Transmitir minha tela</button>
 
@@ -76,7 +76,9 @@
     <!-- Minha transmissão -->
     <div id="pLive" class="panel live hidden">
       <div class="stagewrap">
-        <video id="liveVideo" autoplay muted playsinline></video>
+        <div class="hostgrid" id="hostGrid" data-n="1">
+          <div class="htile main"><video id="liveVideo" autoplay muted playsinline></video><div class="tlabel"><span id="hostMainLabel"></span></div></div>
+        </div>
         <div class="osd" id="liveStats"></div>
       </div>
       <div class="livebar">
@@ -84,6 +86,7 @@
           <b id="liveSourceName"></b>
           <div class="muted tiny" id="liveViewers">Ninguém assistindo ainda</div>
         </div>
+        <button class="secondary" id="btnAddSource" title="Transmitir mais uma tela ou janela ao mesmo tempo (até 4)">＋ Adicionar tela</button>
         <button class="secondary" id="btnChangeSource" title="Mudar tela, áudio e qualidade sem encerrar a transmissão">⚙ Alterar transmissão</button>
         <button class="danger" id="btnStopLive">Encerrar transmissão</button>
       </div>
@@ -93,7 +96,9 @@
     <!-- Assistindo -->
     <div id="pWatch" class="panel watch hidden">
       <div class="stagewrap" id="watchStage">
-        <video id="watchVideo" autoplay playsinline></video>
+        <audio id="watchAudio" autoplay></audio>
+        <div class="vwrap"><div class="vgrid" id="vGrid" data-n="0"></div><div class="vstrip hidden" id="vStrip"></div></div>
+        <div class="vempty hidden" id="vEmpty">Todas as telas estão desligadas. Clique numa miniatura para ligar.</div>
         <div class="osd hidden" id="watchStats"></div>
         <div class="overlay hidden" id="watchOverlay"></div>
         <div class="wbar">
@@ -188,6 +193,7 @@
       <section class="stsec">
         <b>Aparência</b>
         <div class="themes" id="stThemes"></div>
+        <button class="secondary" id="btnEditTheme">✏ Editar tema: cores, fundo, cantos, fonte…</button>
         <div class="row"><span class="muted tiny grow">Cor de destaque</span><div class="swatches" id="stAccents"></div><input type="color" id="stAccentCustom" title="Escolher outra cor"></div>
         <div class="row"><span class="muted tiny grow">Densidade</span><select id="stDensity"><option value="normal">Normal</option><option value="compact">Compacta</option></select></div>
         <div class="row"><span class="muted tiny grow">Barra lateral</span><select id="stSide"><option value="left">À esquerda</option><option value="right">À direita</option></select></div>
@@ -201,6 +207,46 @@
       </section>
     </div>
     <div class="mfoot"><div class="grow"></div><button class="go" id="stDone">Pronto</button></div>
+  </div>
+</div>
+
+<!-- ================= EDITOR DE TEMA ================= -->
+<div class="modalbg te-bg hidden" id="themeEditor">
+  <div class="modal te">
+    <div class="mhead">
+      <div><h2>Editor de tema</h2><p class="muted">Tudo muda ao vivo no app. Seu tema fica salvo como "Personalizado".</p></div>
+      <button class="icon" id="teClose">✕</button>
+    </div>
+    <div class="stbody">
+      <section class="stsec">
+        <div class="row"><b class="grow">Nome e base</b></div>
+        <div class="row"><input id="teName" maxlength="24" class="grow" placeholder="Nome do tema"><select id="teBase"></select></div>
+      </section>
+      <section class="stsec"><b>Cores</b><div class="tecolors" id="teColors"></div></section>
+      <section class="stsec">
+        <b>Imagem de fundo</b>
+        <div class="row"><div class="tebgprev" id="teBgPreview"></div>
+          <div class="col grow"><button class="secondary tiny" id="teBgPick">Escolher imagem…</button><button class="ghost tiny" id="teBgRemove">Remover imagem</button>
+          <input type="file" id="teBgFile" accept="image/*" hidden></div></div>
+        <label>Escurecer a imagem: <b id="teBgDimL"></b><input type="range" id="teBgDim" min="0" max="0.9" step="0.05"></label>
+        <label>Opacidade dos painéis: <b id="teAlphaL"></b><input type="range" id="teAlpha" min="0.3" max="1" step="0.02"></label>
+        <label>Desfoque atrás dos painéis: <b id="teBlurL"></b><input type="range" id="teBlur" min="0" max="30" step="1"></label>
+      </section>
+      <section class="stsec">
+        <b>Formato e texto</b>
+        <label>Cantos arredondados: <b id="teRadiusL"></b><input type="range" id="teRadius" min="0" max="2.5" step="0.1"></label>
+        <label>Tamanho da interface: <b id="teScaleL"></b><input type="range" id="teScale" min="0.8" max="1.3" step="0.05"></label>
+        <div class="row"><span class="muted tiny grow">Fonte</span><select id="teFont"></select></div>
+        <div class="row"><span class="muted tiny grow">Ou outra fonte instalada no PC</span><input id="teFontCustom" placeholder="ex.: Montserrat" maxlength="60"></div>
+      </section>
+      <section class="stsec">
+        <b>Compartilhar</b>
+        <p class="muted tiny">Gere um código do seu tema para mandar aos amigos, ou cole o código que alguém te mandou.</p>
+        <div class="row"><button class="secondary tiny" id="teExport">📋 Copiar código do tema</button><label class="check tiny"><input type="checkbox" id="teExportImg"> incluir imagem de fundo</label></div>
+        <div class="row"><input id="teImportCode" class="grow" placeholder="Cole aqui um código TRANSMITADA-TEMA:…"><button class="secondary tiny" id="teImport">Aplicar</button></div>
+      </section>
+    </div>
+    <div class="mfoot"><button class="ghost" id="teReset">Restaurar padrão (Neon)</button><div class="grow"></div><button class="go" id="teDone">Pronto</button></div>
   </div>
 </div>
 

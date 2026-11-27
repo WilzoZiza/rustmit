@@ -173,16 +173,34 @@ const methods = {
     await t.connect({ dtlsParameters });
     return {};
   },
+  // Cada faixa ocupa um "espaço": "audio" ou o espaço de vídeo (v0, v1… para várias telas;
+  // versões antigas do app mandam sem espaço e caem em "video").
   async produce(c, { transportId, kind, rtpParameters, appData }) {
     const l = lives.get(c.liveId); if (!l) throw new Error("Você não está ao vivo");
     const t = c.transports.get(transportId);
-    const old = l.producers.get(kind); if (old) old.close();
-    const producer = await t.produce({ kind, rtpParameters, appData });
-    l.producers.set(kind, producer);
+    const slot = kind === "audio" ? "audio" : String(appData?.slot || "video").slice(0, 8);
+    const videos = [...l.producers.keys()].filter(k => k !== "audio");
+    if (kind === "video" && !l.producers.has(slot) && videos.length >= 4) throw new Error("Máximo de 4 telas por transmissão");
+    const old = l.producers.get(slot); if (old) old.close();
+    const producer = await t.produce({ kind, rtpParameters, appData: { ...(appData || {}), slot, label: String(appData?.label || "").slice(0, 60) } });
+    l.producers.set(slot, producer);
+    l.info.sources = [...l.producers.keys()].filter(k => k !== "audio").length;
     // espectadores já assistindo recebem a nova faixa
-    for (const v of l.viewers.values()) notify(v.client.ws, "newProducer", { liveId: l.id, kind });
+    for (const v of l.viewers.values()) notify(v.client.ws, "newProducer", { liveId: l.id, kind, slot });
     pushPresence();
     return { id: producer.id };
+  },
+  async closeProducer(c, { slot }) {
+    const l = lives.get(c.liveId); if (!l) return {};
+    const p = l.producers.get(slot); if (!p || slot === "audio") return {};
+    p.close(); l.producers.delete(slot);
+    l.info.sources = [...l.producers.keys()].filter(k => k !== "audio").length;
+    for (const v of l.viewers.values()) {
+      const cons = v.consumers.get(slot); if (cons) { cons.close(); v.consumers.delete(slot); }
+      notify(v.client.ws, "producerClosed", { liveId: l.id, slot });
+    }
+    pushPresence();
+    return {};
   },
   async updateLive(c, { info, title }) {
     const l = lives.get(c.liveId); if (!l) return {};
@@ -191,12 +209,7 @@ const methods = {
     pushPresence();
     return {};
   },
-  async thumb(c, { jpeg }) {
-    const l = lives.get(c.liveId); if (!l || typeof jpeg !== "string" || jpeg.length > 200_000) return {};
-    l.thumb = jpeg;
-    broadcast("thumb", { liveId: l.id, jpeg }, c.ws);
-    return {};
-  },
+  async thumb() { return {}; },   // miniaturas foram removidas (versões antigas ainda chamam)
   async stopLive(c) { if (c.liveId) endLive(c.liveId, "encerrado"); return {}; },
 
   // ----- assistir
@@ -209,21 +222,27 @@ const methods = {
     c.watching = liveId;
     pushRoom(l);
     pushPresence();
-    return { rtpCapabilities: l.router.rtpCapabilities, transport: p, thumb: l.thumb, info: l.info, nick: l.owner.nick };
+    return { rtpCapabilities: l.router.rtpCapabilities, transport: p, info: l.info, nick: l.owner.nick };
   },
-  async consume(c, { rtpCapabilities }) {
+  // incremental: true → só cria o que falta e devolve a lista de espaços ativos (o app novo);
+  // sem ele, recria tudo (comportamento das versões antigas).
+  async consume(c, { rtpCapabilities, incremental }) {
     const l = lives.get(c.watching); if (!l) throw new Error("Essa transmissão já acabou");
     const v = l.viewers.get(c.id);
     const out = [];
-    for (const [kind, producer] of l.producers) {
-      if (v.consumers.has(kind)) { v.consumers.get(kind).close(); v.consumers.delete(kind); }
+    for (const [slot, producer] of l.producers) {
+      if (v.consumers.has(slot)) {
+        if (incremental && v.consumers.get(slot).producerId === producer.id) continue;
+        v.consumers.get(slot).close(); v.consumers.delete(slot);
+      }
       if (!l.router.canConsume({ producerId: producer.id, rtpCapabilities })) continue;
       const consumer = await v.transport.consume({ producerId: producer.id, rtpCapabilities, paused: true });
-      v.consumers.set(kind, consumer);
-      consumer.on("producerclose", () => { v.consumers.delete(kind); });
-      out.push({ id: consumer.id, producerId: producer.id, kind, rtpParameters: consumer.rtpParameters });
+      v.consumers.set(slot, consumer);
+      consumer.on("producerclose", () => { if (v.consumers.get(slot) === consumer) v.consumers.delete(slot); });
+      out.push({ id: consumer.id, producerId: producer.id, kind: producer.kind, slot, label: producer.appData?.label || "", rtpParameters: consumer.rtpParameters });
     }
-    return out;
+    for (const slot of [...v.consumers.keys()]) if (!l.producers.has(slot)) { v.consumers.get(slot).close(); v.consumers.delete(slot); }
+    return incremental ? { added: out, slots: [...l.producers.keys()] } : out;
   },
   async resume(c, { consumerId }) {
     const l = lives.get(c.watching); if (!l) return {};
@@ -231,10 +250,17 @@ const methods = {
     for (const cons of v.consumers.values()) if (cons.id === consumerId) { await cons.resume(); if (cons.kind === "video") await cons.requestKeyFrame(); }
     return {};
   },
-  async keyframe(c) {
+  // Tela "desligada" por quem assiste: pausa no servidor (não gasta internet de ninguém)
+  async pause(c, { consumerId }) {
     const l = lives.get(c.watching); if (!l) return {};
     const v = l.viewers.get(c.id);
-    const cons = v && v.consumers.get("video"); if (cons) await cons.requestKeyFrame();
+    for (const cons of v.consumers.values()) if (cons.id === consumerId) await cons.pause();
+    return {};
+  },
+  async keyframe(c, { consumerId } = {}) {
+    const l = lives.get(c.watching); if (!l) return {};
+    const v = l.viewers.get(c.id); if (!v) return {};
+    for (const cons of v.consumers.values()) if (cons.kind === "video" && (!consumerId || cons.id === consumerId)) await cons.requestKeyFrame();
     return {};
   },
   async stopWatching(c) { leaveWatch(c); return {}; },

@@ -1,7 +1,7 @@
 {
   "name": "transmitada",
   "productName": "Transmitada",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "private": true,
   "description": "Transmissão de tela em alta qualidade com áudio por aplicativo.",
   "main": "main.js",
@@ -27,6 +27,7 @@
     "productName": "Transmitada",
     "files": [
       "build/icon.png",
+      "build/icon.ico",
       "main.js",
       "preload.js",
       "embedded-server.js",
@@ -42,7 +43,7 @@
     ],
     "win": {
       "target": "nsis",
-      "icon": "build/icon.png"
+      "icon": "build/icon.ico"
     },
     "nsis": {
       "oneClick": false,
