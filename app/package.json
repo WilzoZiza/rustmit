@@ -1,7 +1,7 @@
 {
   "name": "transmitada",
   "productName": "Transmitada",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "private": true,
   "description": "Transmissão de tela em alta qualidade com áudio por aplicativo.",
   "main": "main.js",
