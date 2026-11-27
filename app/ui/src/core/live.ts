@@ -165,6 +165,38 @@ export async function restartLive() {
   toast("Transmissão retomada.", 3500, "success");
 }
 
+// Cursor de jogo: quando o jogo esconde o cursor, a captura do Chromium guarda a seta do momento em que ele
+// sumiu e continua desenhando-a (parada no meio da tela). O processo principal deixa a seta do sistema
+// transparente e pede uma captura nova, que já nasce sem ela ("hidden"); quando a seta padrão volta, outra
+// captura nova a mostra de novo ("shown-arrow"). A antiga para antes, senão o Chromium reaproveita o capturador.
+let recapturing = false, again = "";
+export async function recaptureForCursor(why = "hidden") {
+  if (!L || !L.vProducer) return;
+  if (recapturing) { again = why; return; }
+  recapturing = true;
+  const t0 = performance.now();
+  const fresh = async (src: Source, old: MediaStreamTrack, producer: any) => {
+    old.stop();
+    const track = await captureVideo(src);
+    await producer?.replaceTrack({ track });
+    return track;
+  };
+  try {
+    L.track = await fresh(L.src, L.track, L.vProducer);
+    L.track.onended = () => toast("A tela/janela capturada foi fechada.");
+    for (const x of L.extras) {
+      x.track = await fresh(x.src, x.track, x.producer);
+      x.track.onended = () => { toast(`"${x.src.name}" foi fechada e saiu da transmissão.`); removeSource(x.slot); };
+    }
+    pushSources();
+    log(why === "hidden" ? "cursor escondido pelo jogo" : "seta de volta", "· captura renovada em", Math.round(performance.now() - t0), "ms");
+  } catch (e: any) {
+    log("ERRO renovar captura (cursor)", e.message);
+    toast("A captura da tela falhou: " + e.message, 6000, "error");
+  } finally { recapturing = false; }
+  if (again) { const w = again; again = ""; recaptureForCursor(w); }
+}
+
 // Aplica tela + áudio + qualidade sem encerrar a transmissão (quem assiste não cai).
 // Só recaptura a tela quando é preciso; o resto muda na hora.
 export async function changeSource(src: Source) {

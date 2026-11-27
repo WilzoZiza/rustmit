@@ -49,7 +49,8 @@ cd server && PUBLIC_IP=127.0.0.1 PASSWORD=teste123 PORT=7100 RTC_PORT=41000 TRAN
 App com `TRANSMITADA_AUTOTEST=<modo> TRANSMITADA_SERVER=127.0.0.1:7100 TRANSMITADA_PASSWORD=teste123` e `--profile=<nome>`.
 Modos: `host`, `viewer`, `restart` (parar/iniciar/trocar codec), `alter` (alterar ao vivo), `multihost` + `multiview`
 (várias telas; `TRANSMITADA_SRC=4` no host completa 4 telas com janelas; o viewer testa as divisórias), `multilive`
-(assiste duas pessoas ao mesmo tempo: rodar dois `host` antes), `theater`, `picker`, `livepicker`, `settings`, `themeedit`, `home`, `fpsbench`, `hostserver`.
+(assiste duas pessoas ao mesmo tempo: rodar dois `host` antes), `cursorview` (conta a seta no centro do vídeo recebido;
+rodar com um `host` e uma janela verde que esconde o cursor), `avatar` (rodar duas instâncias), `theater`, `picker`, `livepicker`, `settings`, `themeedit`, `home`, `fpsbench`, `hostserver`.
 - `TRANSMITADA_SHOT=<pasta>` salva prints (`T.shot("nome")` no autotest). `TRANSMITADA_ANIM=1` abre uma janela de
   animação para medir fps. `TRANSMITADA_UPDATE_URL` aponta o atualizador para um feed de teste.
 - Resultados ficam em `%APPDATA%\Transmitada-<perfil>\transmitada.log` (linhas `HOST`, `VIEWER`, `CICLO`, `MULTI`...).
@@ -107,3 +108,11 @@ Modos: `host`, `viewer`, `restart` (parar/iniciar/trocar codec), `alter` (altera
   responde `features: ["multiwatch"]` no login e aceita `liveId` em consume/resume/pause/stopWatching; com servidor
   antigo (`canMulti()` falso) "assistir junto" vira troca. O som de cada pessoa toca no próprio `<audio>`; o do player é
   só o volume geral (volume final = geral × o da pessoa, salvo em `settings.personVol` pelo apelido).
+- Cursor de jogo: quando um jogo esconde o cursor, o WebRTC do Chromium desenha a seta padrão no lugar (fica parada no
+  meio da tela) e guarda essa imagem até o cursor mudar. O `getDisplayMedia({cursor:"never"})` é ignorado. Solução:
+  `AudioHelper cursor` (só com transmissão ligada e `hideGameCursor` ligado) deixa a seta do sistema transparente com
+  `SetSystemCursor` enquanto o cursor está escondido e a interface recaptura a tela (`recaptureForCursor`); quando a
+  seta padrão volta, recaptura de novo. A captura antiga precisa parar ANTES da nova, senão o Chromium reaproveita o
+  mesmo capturador (com a seta velha). Marcador `cursor-blank` no userData devolve a seta se o app cair.
+- Ícone do usuário: 96 px (corte no centro) em data URL em `settings.avatar`; vai no `login` e no `setAvatar`, e o
+  servidor (feature `avatar`) repassa na lista `users`. O `Avatar` procura pelo apelido; servidor antigo = só você vê.

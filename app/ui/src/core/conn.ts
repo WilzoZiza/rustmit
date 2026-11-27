@@ -44,7 +44,7 @@ export const conn = {
             const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(this.pass), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
             const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(m.data.nonce)));
             const proof = [...sig].map(b => b.toString(16).padStart(2, "0")).join("");
-            const r = await this.req("login", { nick: this.nick, proof, version: get().appInfo.version, cid: this.cid });
+            const r = await this.req("login", { nick: this.nick, proof, version: get().appInfo.version, cid: this.cid, avatar: get().settings?.avatar || null });
             if (done) { try { ws.close(); } catch {} return; }   // já desistiu desta tentativa (tempo esgotado)
             clearTimeout(timer); done = true; authed = true; this.me = r; this.wanted = true;
             resolve(r);

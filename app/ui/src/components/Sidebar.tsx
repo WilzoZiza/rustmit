@@ -1,9 +1,11 @@
 import * as React from "react";
-import { Broadcast, RadioButton, UsersThree, Eye, GearSix, SignOut, HardDrives, Copy, Power, ArrowCircleUp, CircleNotch, Monitor, Plus } from "@phosphor-icons/react";
+import { Broadcast, RadioButton, UsersThree, Eye, GearSix, SignOut, HardDrives, Copy, Power, ArrowCircleUp, CircleNotch, Monitor, Plus, PencilSimple } from "@phosphor-icons/react";
 import { useApp, set, type HostInfo } from "@/core/store";
 import { openPicker, copyInvite, stopHosting, logout, installUpdate } from "@/core/session";
 import { watchLive, canMulti } from "@/core/watch";
+import { chooseAvatar } from "@/core/avatar";
 import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { IconBtn, Avatar, LiveBadge, SectionTitle } from "./bits";
 import { cn } from "@/lib/utils";
@@ -100,7 +102,18 @@ export function Sidebar() {
 
       <div className="-mx-3 mt-auto flex items-center gap-2 border-t px-3 py-2.5">
         <span className={cn("size-2 rounded-full", connected ? "bg-success" : "blink bg-destructive")} />
-        <Avatar nick={nick} size={24} />
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button type="button" aria-label="Trocar seu ícone" onClick={chooseAvatar}
+              className="group/av relative grid shrink-0 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <Avatar nick={nick} size={24} />
+              <span className="avatar absolute inset-0 grid place-items-center rounded-full bg-black/55 text-white opacity-0 transition-opacity group-hover/av:opacity-100">
+                <PencilSimple size={12} weight="bold" />
+              </span>
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>Trocar seu ícone</TooltipContent>
+        </Tooltip>
         <span className="flex-1 truncate text-sm">{nick}</span>
         <IconBtn icon={GearSix} label="Configurações" onClick={() => set({ settingsOpen: true })} />
         <IconBtn icon={SignOut} label="Sair do servidor" onClick={logout} />

@@ -3,7 +3,7 @@ import { create } from "zustand";
 
 export type Panel = "home" | "live" | "watch";
 export type LiveItem = { id: string; nick: string; title?: string; viewers: number; width?: number; height?: number; fps?: number; codec?: string; sources?: number };
-export type User = { id: string; nick: string; live: boolean; watching?: string | null };
+export type User = { id: string; nick: string; avatar?: string | null; live: boolean; watching?: string | null };
 export type Source = { id: string; name: string; type: "screen" | "window"; thumb?: string | null; icon?: string | null; width?: number | null; height?: number | null; refresh?: number | null };
 export type AudioApp = { exe: string; path: string; name: string; title: string; pids: number[]; audio: boolean; playing: boolean; self: boolean; icon?: string | null };
 export type HostInfo = { running: boolean; publicIp?: string | null; lanIp?: string; port?: number; rtcPort?: number; password?: string; upnp?: boolean; firewall?: boolean;

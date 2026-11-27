@@ -5,7 +5,7 @@ import { get, set, setPicker, setWL, useApp, type Source } from "./store";
 import { loadSettings, saveSettings, S } from "./settings";
 import { applyAppearance } from "./theme";
 import { refreshAudioApps } from "./audio";
-import { L, startLive, stopLive, restartLive, changeSource, addSource } from "./live";
+import { L, startLive, stopLive, restartLive, changeSource, addSource, recaptureForCursor } from "./live";
 import { watchLive, leaveWatch, waitForNick, checkPending, watchingId } from "./watch";
 import { runAutotest } from "./autotest";
 
@@ -23,6 +23,7 @@ export async function init() {
   T.onUpdate((u: any) => set({ update: u }));
   T.updateStatus().then((u: any) => set({ update: u }));
   T.onShortcut(() => { log("atalho global acionado"); shortcutToggle(); });
+  T.onCursorRecapture?.((why: string) => recaptureForCursor(why));
   // Bandeja do Windows: o menu e a dica do ícone mostram se está ao vivo ou assistindo
   let lastTray = "";
   const sendTray = () => {

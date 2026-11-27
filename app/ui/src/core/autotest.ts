@@ -5,6 +5,7 @@ import { L, startLive, stopLive, changeSource, addSource, removeSource } from ".
 import { watchLive, setTileOn, toggleSolo, closeLive, setPersonVolume } from "./watch";
 import { openPicker } from "./session";
 import { S, saveSettings } from "./settings";
+import { avatarFromFile, setAvatar } from "./avatar";
 
 const screens = async () => { const srcs = await T.getSources(); return { srcs, screens: srcs.filter((s: any) => s.type === "screen") }; };
 const firstLive = async () => { while (!get().lives.length) await sleep(500); return get().lives[0]; };
@@ -21,6 +22,41 @@ export async function runAutotest(kind: string) {
       await startLive(want);
     } else if (kind === "viewer") {
       await watchLive(await firstLive()); set({ statsOpen: true });
+    } else if (kind === "cursorview") {
+      // Cursor escondido por jogo: conta os pixels "não verdes" no centro do vídeo recebido (o jogo de teste é
+      // uma janela verde-escura no meio da tela principal; a seta desenhada pela captura aparece como ~130 pixels)
+      await watchLive(await firstLive());
+      const c = document.createElement("canvas"); c.width = c.height = 120;
+      const g = c.getContext("2d", { willReadFrequently: true })!;
+      for (let i = 0; i < 40; i++) {
+        await sleep(1000);
+        const v = document.querySelector("video") as HTMLVideoElement | null;
+        if (!v?.videoWidth) { log("CURSOR sem vídeo"); continue; }
+        g.drawImage(v, v.videoWidth / 2 - 40, v.videoHeight / 2 - 40, 120, 120, 0, 0, 120, 120);
+        const px = g.getImageData(0, 0, 120, 120).data; let odd = 0, green = 0;
+        for (let j = 0; j < px.length; j += 4) {
+          const isGreen = px[j] < 40 && px[j + 1] > 70 && px[j + 1] < 130 && px[j + 2] < 40;
+          if (isGreen) green++; else odd++;
+        }
+        log("CURSOR", i, green > 10000 ? `jogo na tela, fora do verde: ${odd}` : "jogo fechado");
+      }
+    } else if (kind === "avatar") {
+      // Ícone: gera uma imagem retangular (testa o corte no centro), envia e confere o que o grupo recebeu
+      const c = document.createElement("canvas"); c.width = 640; c.height = 400;
+      const g = c.getContext("2d")!, hue = Math.floor(Math.random() * 360);
+      const grad = g.createLinearGradient(0, 0, 640, 400); grad.addColorStop(0, `hsl(${hue},80%,55%)`); grad.addColorStop(1, `hsl(${hue + 120},80%,35%)`);
+      g.fillStyle = grad; g.fillRect(0, 0, 640, 400); g.fillStyle = "#fff"; g.font = "bold 220px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+      g.fillText(get().nick.slice(0, 1).toUpperCase() + "!", 320, 210);
+      const blob: Blob = await new Promise(r => c.toBlob(b => r(b!), "image/png"));
+      const url = await avatarFromFile(new File([blob], "teste.png", { type: "image/png" }));
+      log("AVATAR gerado", url.slice(0, 22), url.length, "caracteres");
+      await setAvatar(url);
+      await sleep(6000);
+      log("AVATAR online:", get().users.map(u => `${u.nick}=${u.avatar ? u.avatar.length : "sem"}`).join(" "));
+      await T.shot("avatar-lista");
+      set({ settingsOpen: true }); await sleep(1200); await T.shot("avatar-config");
+      set({ settingsOpen: false }); await setAvatar(null); await sleep(1500);
+      log("AVATAR depois de remover:", get().users.map(u => `${u.nick}=${u.avatar ? u.avatar.length : "sem"}`).join(" "));
     } else if (kind === "theater") {
       await watchLive(await firstLive()); await sleep(2500); set({ statsOpen: false });
       wiggle(); await sleep(400); await T.shot("watch-controles");

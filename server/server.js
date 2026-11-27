@@ -54,7 +54,7 @@ let worker, webRtcServer;
 const clients = new Map();   // ws -> Client
 const lives = new Map();     // liveId -> Live
 
-/** @typedef {{id:string, nick:string, ws:any, authed:boolean, nonce:string, transports:Map, liveId?:string, watching:Set<string>}} Client */
+/** @typedef {{id:string, nick:string, avatar?:string|null, ws:any, authed:boolean, nonce:string, transports:Map, liveId?:string, watching:Set<string>}} Client */
 
 async function startMediasoup() {
   const workerOpts = { logLevel: "warn" };
@@ -96,7 +96,13 @@ function liveSummary(l) {
            width: l.info.width, height: l.info.height, fps: l.info.fps, codec: l.info.codec, hasThumb: !!l.thumb };
 }
 function livesList() { return [...lives.values()].map(liveSummary); }
-function usersList() { return [...clients.values()].filter(c => c.authed).map(c => ({ id: c.id, nick: c.nick, live: !!c.liveId,
+// Ícone de cada pessoa: imagem pequena (96 px) em data URL, escolhida no app
+const MAX_AVATAR = 24000;
+function cleanAvatar(a) {
+  a = String(a || "");
+  return a.length <= MAX_AVATAR && /^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(a) ? a : null;
+}
+function usersList() { return [...clients.values()].filter(c => c.authed).map(c => ({ id: c.id, nick: c.nick, avatar: c.avatar || null, live: !!c.liveId,
   watching: [...c.watching][0] || null, watchingAll: [...c.watching] })); }
 function pushPresence() { broadcast("lives", livesList()); broadcast("users", usersList()); }
 
@@ -169,17 +175,23 @@ function dropDuplicates(c) {
 
 // ---------------------------------------------------------------- métodos
 const methods = {
-  async login(c, { nick, proof, version, cid }) {
+  async login(c, { nick, proof, version, cid, avatar }) {
     const expected = crypto.createHmac("sha256", cfg.password).update(c.nonce).digest();
     const got = Buffer.from(String(proof || ""), "hex");
     if (got.length !== expected.length || !crypto.timingSafeEqual(got, expected)) throw new Error("Senha incorreta");
     nick = String(nick || "").trim().slice(0, 24);
     if (!nick) throw new Error("Escolha um apelido");
-    c.nick = nick; c.authed = true; c.cid = cid ? String(cid).slice(0, 40) : null;
+    c.nick = nick; c.authed = true; c.cid = cid ? String(cid).slice(0, 40) : null; c.avatar = cleanAvatar(avatar);
     log(`entrou: ${nick} (v${version || "?"})`);
     dropDuplicates(c);
     setTimeout(pushPresence, 0);
-    return { id: c.id, lives: livesList(), users: usersList(), rtpCapabilities: null, features: ["multiwatch"] };
+    return { id: c.id, lives: livesList(), users: usersList(), rtpCapabilities: null, features: ["multiwatch", "avatar"] };
+  },
+  async setAvatar(c, { avatar }) {
+    if (avatar && !cleanAvatar(avatar)) throw new Error("Imagem inválida ou grande demais");
+    c.avatar = cleanAvatar(avatar);
+    pushPresence();
+    return {};
   },
 
   // ----- transmitir

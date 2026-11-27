@@ -4,6 +4,7 @@ import type { Icon as PhIcon } from "@phosphor-icons/react";
 import { Record as RecordIcon } from "@phosphor-icons/react";
 import { cn } from "@/lib/utils";
 import { avColor } from "@/core/util";
+import { useApp } from "@/core/store";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 // Botão de ícone: Phosphor Regular, que vira Fill quando ativo
@@ -24,6 +25,9 @@ export function IconBtn({ icon: I, label, active, onClick, className, size = 18,
 }
 
 export function Avatar({ nick, size = 26, className }: { nick: string; size?: number; className?: string }) {
+  // o próprio ícone vem das configurações (aparece na hora); o dos outros, da lista de quem está online
+  const src = useApp(s => (s.nick && nick === s.nick ? s.settings?.avatar : s.users.find(u => u.nick === nick)?.avatar) || null);
+  if (src) return <img src={src} alt="" draggable={false} className={cn("avatar shrink-0 rounded-full object-cover", className)} style={{ width: size, height: size }} />;
   return (
     <span className={cn("avatar inline-grid shrink-0 place-items-center rounded-full font-bold text-white", className)}
       style={{ width: size, height: size, fontSize: size * 0.45, background: avColor(nick) }}>

@@ -145,14 +145,48 @@ function createTray() {
     updateTray();
   } catch (e) { console.warn("bandeja indisponível", e.message); }
 }
-ipcMain.on("tray:state", (_e, s) => { trayState = { ...trayState, ...s }; updateTray(); });
+ipcMain.on("tray:state", (_e, s) => { trayState = { ...trayState, ...s }; updateTray(); syncCursorGuard(); });
+
+// ------------------------------------------------------------ Cursor escondido por jogos
+// Quando um jogo esconde o cursor, a captura do Chromium desenha a seta padrão no lugar (parada no meio da
+// tela). Enquanto transmite, o helper deixa a seta do sistema transparente nesses momentos e avisa a
+// interface, que recaptura a tela (a captura só lê a seta quando o cursor some). Marcador em disco: se o app
+// cair com a seta transparente, a próxima abertura devolve a seta.
+let cursorGuard = null;
+const CURSOR_MARK = () => path.join(app.getPath("userData"), "cursor-blank");
+function syncCursorGuard() {
+  const want = trayState.live && readSettings().hideGameCursor !== false;
+  if (want && !cursorGuard) {
+    const proc = spawn(helperExe(), ["cursor"], { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+    cursorGuard = proc;
+    proc.stdout.on("data", (b) => {
+      for (const l of String(b).split(/\r?\n/).filter(Boolean)) {
+        if (l === "hidden") { try { fs.writeFileSync(CURSOR_MARK(), "1"); } catch {} win?.webContents.send("cursor:recapture", l); }
+        if (l.startsWith("shown")) { try { fs.unlinkSync(CURSOR_MARK()); } catch {} if (l === "shown-arrow") win?.webContents.send("cursor:recapture", l); }
+      }
+    });
+    proc.stderr.on("data", d => console.log("[cursor]", d.toString().trim()));
+    proc.on("exit", () => { if (cursorGuard === proc) cursorGuard = null; restoreCursor(); });
+  } else if (!want && cursorGuard) {
+    const proc = cursorGuard; cursorGuard = null;
+    try { proc.stdin.end(); } catch {}
+    setTimeout(() => { try { proc.kill(); } catch {} }, 1000);
+  }
+}
+function restoreCursor() {
+  if (!fs.existsSync(CURSOR_MARK())) return;
+  try { fs.unlinkSync(CURSOR_MARK()); } catch {}
+  try { spawn(helperExe(), ["cursor", "--restore"], { windowsHide: true, stdio: "ignore" }); } catch {}
+}
+app.whenReady().then(restoreCursor);
+app.on("before-quit", () => { if (cursorGuard) try { cursorGuard.stdin.end(); } catch {} });
 if (process.platform === "win32") app.setAppUserModelId(APP_ID);
 app.whenReady().then(() => { setupDisplayMedia(); createWindow(); createTray(); if (process.env.TRANSMITADA_ANIM) createAnimWindow(); });
 app.on("window-all-closed", () => app.quit());
 
 // ------------------------------------------------------------ IPC básicos
 ipcMain.handle("settings:get", () => readSettings());
-ipcMain.handle("settings:set", (_e, patch) => { const s = { ...readSettings(), ...patch }; writeSettings(s); return s; });
+ipcMain.handle("settings:set", (_e, patch) => { const s = { ...readSettings(), ...patch }; writeSettings(s); if ("hideGameCursor" in patch) syncCursorGuard(); return s; });
 ipcMain.handle("app:info", () => ({ name: NAME, version: app.getVersion(), pid: process.pid, autotest: process.env.TRANSMITADA_AUTOTEST || "",
   autotestServer: process.env.TRANSMITADA_SERVER || "", autotestPassword: process.env.TRANSMITADA_PASSWORD || "", autotestSrc: process.env.TRANSMITADA_SRC || "screen" }));
 ipcMain.on("log", (_e, ...a) => console.log("[renderer]", ...a));

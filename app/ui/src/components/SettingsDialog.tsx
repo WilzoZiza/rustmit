@@ -1,10 +1,12 @@
 import * as React from "react";
-import { Keyboard, Palette, ArrowCircleUp, AppWindow, PencilSimple, Eraser, CircleNotch, CheckCircle, Globe, WarningCircle } from "@phosphor-icons/react";
+import { Keyboard, Palette, ArrowCircleUp, AppWindow, PencilSimple, Eraser, CircleNotch, CheckCircle, Globe, WarningCircle, UserCircle, Cursor, ImageSquare, Trash } from "@phosphor-icons/react";
 import { useApp, set } from "@/core/store";
 import { saveSettings, S, editTheme, selectTheme } from "@/core/settings";
 import { applyShortcutSetting, checkUpdate, installUpdate } from "@/core/session";
 import { THEMES, ACCENTS, CORNERS, currentTheme, applyAppearance } from "@/core/theme";
 import { T } from "@/core/util";
+import { chooseAvatar, setAvatar } from "@/core/avatar";
+import { Avatar } from "./bits";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -38,7 +40,9 @@ export function SettingsDialog() {
           <DialogDescription>Preferências deste computador.</DialogDescription>
         </DialogHeader>
         <div className="-mr-2 flex min-h-0 flex-col gap-4 overflow-y-auto pr-2">
+          <ProfileSection />
           <WindowSection />
+          <StreamSection />
           {bapo && <DuckSection />}
           <ShortcutSection />
           <AppearanceSection />
@@ -83,6 +87,36 @@ function DuckSection() {
 }
 
 // ---------- janela / bandeja ----------
+// ---------- ícone do usuário ----------
+function ProfileSection() {
+  const nick = useApp(s => s.nick || s.settings.nick || "?"), avatar = useApp(s => s.settings.avatar);
+  return (
+    <Section icon={UserCircle} title="Seu ícone">
+      <div className="flex items-center gap-4">
+        <Avatar nick={nick} size={56} />
+        <div className="flex flex-1 flex-col gap-2">
+          <p className="text-xs text-muted-foreground">Aparece para todo o grupo no lugar da letra. A imagem é cortada em quadrado pelo centro.</p>
+          <div className="flex gap-2">
+            <Button size="sm" variant="secondary" className="chamfer-sm" onClick={chooseAvatar}><ImageSquare /> Escolher imagem</Button>
+            {avatar && <Button size="sm" variant="ghost" className="chamfer-sm" onClick={() => setAvatar(null)}><Trash /> Remover</Button>}
+          </div>
+        </div>
+      </div>
+    </Section>
+  );
+}
+
+// ---------- transmissão ----------
+function StreamSection() {
+  const s = useApp(st => st.settings);
+  return (
+    <Section icon={Cursor} title="Cursor na transmissão">
+      <Row label="Esconder a seta quando um jogo esconde o cursor"><Switch checked={s.hideGameCursor !== false} onCheckedChange={v => saveSettings({ hideGameCursor: v })} /></Row>
+      <p className="text-xs text-muted-foreground">Sem isso, quem assiste vê uma seta parada no meio da tela do jogo. Quando o jogo some com o cursor, a seta do Windows fica transparente e a tela é recapturada (quem assiste vê um tranquinho rápido). A seta volta assim que o cursor aparece de novo.</p>
+    </Section>
+  );
+}
+
 function WindowSection() {
   const s = useApp(st => st.settings);
   return (

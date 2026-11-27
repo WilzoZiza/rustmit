@@ -7,6 +7,13 @@
 //       Captura o áudio do processo <pid> e de todos os filhos (include), ou de tudo MENOS
 //       ele (exclude). Escreve PCM float32, estéreo, 48 kHz, intercalado, no stdout.
 //       Termina quando o stdin fecha (o app pai morreu ou mandou parar).
+//
+//   AudioHelper cursor [--restore]
+//       Enquanto transmite: quando um jogo esconde o cursor, a captura do Chromium desenha a seta padrão
+//       no lugar (fica parada no meio da tela). Aqui a seta do sistema vira transparente enquanto o cursor
+//       está escondido (ninguém a vê mesmo) e volta ao aparecer. Escreve "hidden" (recapturar) e "shown"
+//       ("shown-arrow" quando o cursor volta como a seta padrão: a captura guardou a transparente, recapturar).
+//       Termina (e devolve a seta) quando o stdin fecha. --restore só devolve a seta e sai.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -32,7 +39,8 @@ static class Program
                 bool exclude = args.Length >= 3 && args[2] == "exclude";
                 return Capture.Run(pid, exclude);
             }
-            Console.Error.WriteLine("uso: AudioHelper list | capture <pid> [include|exclude]");
+            if (args.Length >= 1 && args[0] == "cursor") return CursorGuard.Run(args.Length >= 2 && args[1] == "--restore");
+            Console.Error.WriteLine("uso: AudioHelper list | capture <pid> [include|exclude] | cursor [--restore]");
             return 2;
         }
         catch (Exception e)
@@ -322,5 +330,69 @@ static class Capture
         void GetBuffer(out IntPtr data, out uint frames, out uint flags, out ulong devPos, out ulong qpcPos);
         void ReleaseBuffer(uint frames);
         void GetNextPacketSize(out uint frames);
+    }
+}
+
+// =====================================================================
+//  Cursor escondido por jogos
+// =====================================================================
+static class CursorGuard
+{
+    [StructLayout(LayoutKind.Sequential)]
+    struct CURSORINFO { public int cbSize; public int flags; public IntPtr hCursor; public int x; public int y; }
+    [DllImport("user32.dll")] static extern bool GetCursorInfo(ref CURSORINFO pci);
+    [DllImport("user32.dll")] static extern IntPtr CreateCursor(IntPtr hInst, int x, int y, int w, int h, byte[] andMask, byte[] xorMask);
+    [DllImport("user32.dll")] static extern bool SetSystemCursor(IntPtr hcur, uint id);
+    [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint action, uint param, IntPtr pv, uint winIni);
+    [DllImport("user32.dll")] static extern IntPtr LoadCursor(IntPtr hInst, IntPtr id);
+    const uint OCR_NORMAL = 32512, SPI_SETCURSORS = 0x57;
+
+    // Seta 32x32 toda transparente (máscara AND = 1, XOR = 0). O SetSystemCursor destrói o handle recebido.
+    static bool Blank()
+    {
+        var and = new byte[128]; for (int i = 0; i < and.Length; i++) and[i] = 0xFF;
+        var h = CreateCursor(IntPtr.Zero, 0, 0, 32, 32, and, new byte[128]);
+        return h != IntPtr.Zero && SetSystemCursor(h, OCR_NORMAL);
+    }
+    // Recarrega o esquema de cursores do usuário (o do Painel de Controle)
+    static void Restore() => SystemParametersInfo(SPI_SETCURSORS, 0, IntPtr.Zero, 0);
+
+    static void Say(string s) { Console.Out.WriteLine(s); Console.Out.Flush(); }
+
+    public static int Run(bool restoreOnly)
+    {
+        if (restoreOnly) { Restore(); return 0; }
+        var stop = new ManualResetEvent(false);
+        new Thread(() => { try { var s = Console.OpenStandardInput(); var b = new byte[64]; while (s.Read(b, 0, b.Length) > 0) { } } catch { } stop.Set(); }) { IsBackground = true }.Start();
+        bool blanked = false;
+        var hiddenSince = DateTime.MaxValue;
+        try
+        {
+            while (!stop.WaitOne(50))
+            {
+                var ci = new CURSORINFO { cbSize = Marshal.SizeOf<CURSORINFO>() };
+                if (!GetCursorInfo(ref ci)) continue;
+                // flags 0 = escondido (ShowCursor(false)); hCursor nulo = SetCursor(NULL). Os dois deixam a seta no vídeo.
+                bool hidden = ci.flags == 0 || ci.hCursor == IntPtr.Zero;
+                if (!hidden)
+                {
+                    hiddenSince = DateTime.MaxValue;
+                    if (blanked)
+                    {
+                        Restore(); blanked = false;
+                        Say(ci.hCursor == LoadCursor(IntPtr.Zero, (IntPtr)OCR_NORMAL) ? "shown-arrow" : "shown");
+                    }
+                    continue;
+                }
+                if (hiddenSince == DateTime.MaxValue) hiddenSince = DateTime.UtcNow;
+                // espera um pouco: esconder por instantes (ex.: ao digitar) não vale uma recaptura
+                if (!blanked && (DateTime.UtcNow - hiddenSince).TotalMilliseconds >= 700)
+                {
+                    if (Blank()) { blanked = true; Say("hidden"); }
+                }
+            }
+        }
+        finally { if (blanked) Restore(); }
+        return 0;
     }
 }

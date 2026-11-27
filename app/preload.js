@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld("transmitada", {
   selectSource: (id) => ipcRenderer.invoke("capture:select", id),
   setShortcut: (accel) => ipcRenderer.invoke("shortcut:set", accel),
   onShortcut: (fn) => ipcRenderer.on("shortcut:fired", () => fn()),
+  onCursorRecapture: (fn) => ipcRenderer.on("cursor:recapture", (_e, why) => fn(why)),
   notify: (title, body) => ipcRenderer.send("notify", { title, body }),
   trayState: (s) => ipcRenderer.send("tray:state", s),
   shot: (name) => ipcRenderer.invoke("debug:shot", name),
