@@ -53,7 +53,7 @@ let worker, webRtcServer;
 const clients = new Map();   // ws -> Client
 const lives = new Map();     // liveId -> Live
 
-/** @typedef {{id:string, nick:string, ws:any, authed:boolean, nonce:string, transports:Map, liveId?:string, watching?:string}} Client */
+/** @typedef {{id:string, nick:string, ws:any, authed:boolean, nonce:string, transports:Map, liveId?:string, watching:Set<string>}} Client */
 
 async function startMediasoup() {
   const workerOpts = { logLevel: "warn" };
@@ -90,7 +90,8 @@ function liveSummary(l) {
            width: l.info.width, height: l.info.height, fps: l.info.fps, codec: l.info.codec, hasThumb: !!l.thumb };
 }
 function livesList() { return [...lives.values()].map(liveSummary); }
-function usersList() { return [...clients.values()].filter(c => c.authed).map(c => ({ id: c.id, nick: c.nick, live: !!c.liveId, watching: c.watching || null })); }
+function usersList() { return [...clients.values()].filter(c => c.authed).map(c => ({ id: c.id, nick: c.nick, live: !!c.liveId,
+  watching: [...c.watching][0] || null, watchingAll: [...c.watching] })); }
 function pushPresence() { broadcast("lives", livesList()); broadcast("users", usersList()); }
 
 async function createTransport(client, router) {
@@ -109,7 +110,7 @@ async function createTransport(client, router) {
 function endLive(liveId, reason) {
   const l = lives.get(liveId); if (!l) return;
   lives.delete(liveId);
-  for (const v of l.viewers.values()) { v.client.watching = undefined; notify(v.client.ws, "liveEnded", { liveId, reason }); }
+  for (const v of l.viewers.values()) { v.client.watching.delete(liveId); notify(v.client.ws, "liveEnded", { liveId, reason }); }
   l.router.close();
   l.owner.liveId = undefined;
   log(`ao vivo encerrado: ${l.owner.nick} (${reason})`);
@@ -125,16 +126,25 @@ function pushRoom(l) {
   for (const v of l.viewers.values()) notify(v.client.ws, "room", room);
 }
 
-function leaveWatch(client) {
-  const l = client.watching && lives.get(client.watching);
-  if (l) {
-    const v = l.viewers.get(client.id);
-    if (v) { v.consumers.forEach(c => c.close()); v.transport && v.transport.close(); l.viewers.delete(client.id); }
-    pushRoom(l);
+// Sai de uma transmissão (liveId) ou de todas (sem liveId). Quem assiste pode estar em várias ao mesmo tempo.
+function leaveWatch(client, liveId) {
+  for (const id of liveId ? [liveId] : [...client.watching]) {
+    const l = lives.get(id);
+    if (l) {
+      const v = l.viewers.get(client.id);
+      if (v) { v.consumers.forEach(c => c.close()); v.transport && v.transport.close(); l.viewers.delete(client.id); }
+      pushRoom(l);
+    }
+    client.watching.delete(id);
   }
-  client.watching = undefined;
   pushPresence();
 }
+// Transmissão em que o pedido age: a indicada (app 1.1.2+) ou a única assistida (versões antigas)
+function viewerOf(c, liveId) {
+  const l = lives.get(liveId || [...c.watching][0]);
+  return l && c.watching.has(l.id) ? { l, v: l.viewers.get(c.id) } : {};
+}
+const MAX_WATCH = 4;
 
 // Uma mesma instância do app conectada mais de uma vez (reconexões em paralelo das versões até 1.1.0)
 // aparecia repetida na lista de online. A conexão nova substitui as antigas: pelo id da instância (1.1.1+)
@@ -143,7 +153,7 @@ function dropDuplicates(c) {
   for (const o of clients.values()) {
     if (o === c || !o.authed) continue;
     const same = c.cid ? o.cid === c.cid
-      : !o.cid && o.nick === c.nick && o.ip === c.ip && !o.liveId && !o.watching;
+      : !o.cid && o.nick === c.nick && o.ip === c.ip && !o.liveId && !o.watching.size;
     if (!same) continue;
     log(`conexão repetida de ${o.nick} substituída`);
     o.authed = false;   // sai da lista na hora, sem esperar o fechamento
@@ -163,7 +173,7 @@ const methods = {
     log(`entrou: ${nick} (v${version || "?"})`);
     dropDuplicates(c);
     setTimeout(pushPresence, 0);
-    return { id: c.id, lives: livesList(), users: usersList(), rtpCapabilities: null };
+    return { id: c.id, lives: livesList(), users: usersList(), rtpCapabilities: null, features: ["multiwatch"] };
   },
 
   // ----- transmitir
@@ -229,22 +239,23 @@ const methods = {
   async stopLive(c) { if (c.liveId) endLive(c.liveId, "encerrado"); return {}; },
 
   // ----- assistir
-  async watch(c, { liveId }) {
-    if (c.watching) leaveWatch(c);
+  // multi: true (app 1.1.2+) → assiste junto com as outras; sem ele, troca de transmissão (versões antigas)
+  async watch(c, { liveId, multi }) {
+    if (multi ? c.watching.has(liveId) : c.watching.size) leaveWatch(c, multi ? liveId : undefined);
     const l = lives.get(liveId); if (!l) throw new Error("Essa transmissão já acabou");
     if (l.owner === c) throw new Error("Você não pode assistir a si mesmo");
+    if (c.watching.size >= MAX_WATCH) throw new Error(`Dá para assistir até ${MAX_WATCH} transmissões ao mesmo tempo`);
     const p = await createTransport(c, l.router);
     l.viewers.set(c.id, { client: c, transport: c.transports.get(p.id), consumers: new Map() });
-    c.watching = liveId;
+    c.watching.add(liveId);
     pushRoom(l);
     pushPresence();
     return { rtpCapabilities: l.router.rtpCapabilities, transport: p, info: l.info, nick: l.owner.nick };
   },
   // incremental: true → só cria o que falta e devolve a lista de espaços ativos (o app novo);
   // sem ele, recria tudo (comportamento das versões antigas).
-  async consume(c, { rtpCapabilities, incremental }) {
-    const l = lives.get(c.watching); if (!l) throw new Error("Essa transmissão já acabou");
-    const v = l.viewers.get(c.id);
+  async consume(c, { rtpCapabilities, incremental, liveId }) {
+    const { l, v } = viewerOf(c, liveId); if (!l || !v) throw new Error("Essa transmissão já acabou");
     const out = [];
     for (const [slot, producer] of l.producers) {
       if (v.consumers.has(slot)) {
@@ -260,26 +271,23 @@ const methods = {
     for (const slot of [...v.consumers.keys()]) if (!l.producers.has(slot)) { v.consumers.get(slot).close(); v.consumers.delete(slot); }
     return incremental ? { added: out, slots: [...l.producers.keys()] } : out;
   },
-  async resume(c, { consumerId }) {
-    const l = lives.get(c.watching); if (!l) return {};
-    const v = l.viewers.get(c.id);
+  async resume(c, { consumerId, liveId }) {
+    const { v } = viewerOf(c, liveId); if (!v) return {};
     for (const cons of v.consumers.values()) if (cons.id === consumerId) { await cons.resume(); if (cons.kind === "video") await cons.requestKeyFrame(); }
     return {};
   },
   // Tela "desligada" por quem assiste: pausa no servidor (não gasta internet de ninguém)
-  async pause(c, { consumerId }) {
-    const l = lives.get(c.watching); if (!l) return {};
-    const v = l.viewers.get(c.id);
+  async pause(c, { consumerId, liveId }) {
+    const { v } = viewerOf(c, liveId); if (!v) return {};
     for (const cons of v.consumers.values()) if (cons.id === consumerId) await cons.pause();
     return {};
   },
-  async keyframe(c, { consumerId } = {}) {
-    const l = lives.get(c.watching); if (!l) return {};
-    const v = l.viewers.get(c.id); if (!v) return {};
+  async keyframe(c, { consumerId, liveId } = {}) {
+    const { v } = viewerOf(c, liveId); if (!v) return {};
     for (const cons of v.consumers.values()) if (cons.kind === "video" && (!consumerId || cons.id === consumerId)) await cons.requestKeyFrame();
     return {};
   },
-  async stopWatching(c) { leaveWatch(c); return {}; },
+  async stopWatching(c, { liveId } = {}) { leaveWatch(c, liveId); return {}; },
 
   async ping() { return { t: Date.now() }; },
 };
@@ -299,7 +307,7 @@ async function startServer(options = {}) {
 
   wss.on("connection", (ws, req) => {
     const c = { id: crypto.randomBytes(6).toString("hex"), nick: "", ws, authed: false, ip: req.socket.remoteAddress || "", cid: null,
-                nonce: crypto.randomBytes(16).toString("hex"), transports: new Map() };
+                nonce: crypto.randomBytes(16).toString("hex"), transports: new Map(), watching: new Set() };
     clients.set(ws, c);
     notify(ws, "challenge", { nonce: c.nonce });
     ws.isAlive = true; ws.on("pong", () => { ws.isAlive = true; });
@@ -314,7 +322,7 @@ async function startServer(options = {}) {
     });
     ws.on("close", () => {
       if (c.liveId) endLive(c.liveId, "caiu");
-      if (c.watching) leaveWatch(c);
+      if (c.watching.size) leaveWatch(c);
       c.transports.forEach(t => t.close());
       clients.delete(ws);
       if (c.authed) { log(`saiu: ${c.nick}`); pushPresence(); }

@@ -1,7 +1,7 @@
 // Sessão: login, servidor hospedado, presença, seletor de tela, atualizações e atalho global.
 import { T, log, toast } from "./util";
 import { conn } from "./conn";
-import { get, set, setPicker, useApp, type Source } from "./store";
+import { get, set, setPicker, setWL, useApp, type Source } from "./store";
 import { loadSettings, saveSettings, S } from "./settings";
 import { applyAppearance } from "./theme";
 import { refreshAudioApps } from "./audio";
@@ -27,7 +27,7 @@ export async function init() {
   let lastTray = "";
   const sendTray = () => {
     const st = get();
-    const t = { app: st.screen === "app", live: !!st.live, viewers: st.live?.viewers.length || 0, watching: st.watch?.nick || "" };
+    const t = { app: st.screen === "app", live: !!st.live, viewers: st.live?.viewers.length || 0, watching: st.watch?.lives.map(l => l.nick).join(", ") || "" };
     const k = JSON.stringify(t);
     if (k !== lastTray) { lastTray = k; T.trayState?.(t); }
   };
@@ -110,7 +110,10 @@ conn.on("reconnected", async () => {
   toast("Reconectado!", 3500, "success");
   if (L) { try { await restartLive(); } catch (e: any) { toast("Não consegui retomar a transmissão: " + e.message, 6000, "error"); } }
   const w = get().watch;
-  if (w && watchingId()) { leaveWatch(true); waitForNick(w.nick); }
+  if (w && watchingId()) {
+    leaveWatch(true);
+    for (const l of w.lives) { setWL(l.liveId, { overlay: { text: `Reconectando à transmissão de ${l.nick}…`, spinner: true } }); waitForNick(l.nick); }
+  }
 });
 conn.on("kicked", (msg: string) => { toast(msg, 5000, "error"); logout(); });
 export { watchLive };

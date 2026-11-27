@@ -7,7 +7,11 @@ export type User = { id: string; nick: string; live: boolean; watching?: string 
 export type Source = { id: string; name: string; type: "screen" | "window"; thumb?: string | null; icon?: string | null; width?: number | null; height?: number | null; refresh?: number | null };
 export type AudioApp = { exe: string; path: string; name: string; title: string; pids: number[]; audio: boolean; playing: boolean; self: boolean; icon?: string | null };
 export type HostInfo = { running: boolean; publicIp?: string | null; lanIp?: string; port?: number; rtcPort?: number; password?: string; upnp?: boolean; firewall?: boolean };
-export type Tile = { slot: string; label: string; on: boolean; stream: MediaStream; trackId: string; consumerId: string };
+// Tela recebida: `key` = "<liveId>:<espaço>" (quem assiste pode estar em várias transmissões ao mesmo tempo)
+export type Tile = { key: string; liveId: string; slot: string; label: string; on: boolean; stream: MediaStream; trackId: string; consumerId: string };
+export type Overlay = { text: string; spinner?: boolean; back?: boolean };
+// Uma transmissão assistida (pessoa): telas, som, volume próprio e a sala
+export type WatchLive = { liveId: string; nick: string; title: string; tiles: Tile[]; audio: MediaStream | null; overlay: Overlay | null; room: Room | null; vol: number; muted: boolean };
 export type HostSource = { slot: string; name: string; stream: MediaStream; main: boolean };
 export type Room = { owner: { nick: string }; viewers: { id: string; nick: string }[] };
 export type UpdateState = { state: string; version?: string; percent?: number; error?: string };
@@ -32,7 +36,7 @@ export type State = {
   audioEnabled: boolean;
 
   // assistindo
-  watch: null | { liveId: string; nick: string; title: string; tiles: Tile[]; solo: string | null; audio: MediaStream | null; overlay: null | { text: string; spinner?: boolean; back?: boolean }; stats: string; room: Room | null };
+  watch: null | { lives: WatchLive[]; solo: string | null; stats: string };
   theater: boolean;
   roomOpen: boolean;
   statsOpen: boolean;
@@ -75,5 +79,8 @@ export const set = (p: Partial<State> | ((s: State) => Partial<State>)) => useAp
 
 // Atualizações parciais de objetos aninhados
 export const setWatch = (p: Partial<NonNullable<State["watch"]>>) => set(s => (s.watch ? { watch: { ...s.watch, ...p } } : {}));
+export const setWL = (liveId: string, p: Partial<WatchLive>) =>
+  set(s => (s.watch ? { watch: { ...s.watch, lives: s.watch.lives.map(x => (x.liveId === liveId ? { ...x, ...p } : x)) } } : {}));
+export const allTiles = (w: State["watch"]) => (w ? w.lives.flatMap(x => (x.overlay ? [] : x.tiles)) : []);
 export const setLive = (p: Partial<NonNullable<State["live"]>>) => set(s => (s.live ? { live: { ...s.live, ...p } } : {}));
 export const setPicker = (p: Partial<State["picker"]>) => set(s => ({ picker: { ...s.picker, ...p } }));

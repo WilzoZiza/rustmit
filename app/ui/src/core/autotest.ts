@@ -1,8 +1,8 @@
 // Testes automáticos (TRANSMITADA_AUTOTEST=…): usados para validar o app sem clicar em nada.
 import { T, log, sleep } from "./util";
-import { get, set } from "./store";
+import { get, set, allTiles } from "./store";
 import { L, startLive, stopLive, changeSource, addSource, removeSource } from "./live";
-import { watchLive, setTileOn, toggleSolo } from "./watch";
+import { watchLive, setTileOn, toggleSolo, closeLive, setPersonVolume } from "./watch";
 import { openPicker } from "./session";
 import { S, saveSettings } from "./settings";
 
@@ -60,7 +60,8 @@ export async function runAutotest(kind: string) {
       await sleep(four ? 50000 : 30000); await removeSource("v1"); log("MULTI tela extra removida");
     } else if (kind === "multiview") {
       await watchLive(await firstLive()); set({ statsOpen: true });
-      await sleep(6000); log("MULTI viewer telas:", get().watch!.tiles.length, get().watch!.tiles.map(t => t.label).join(" + "));
+      await sleep(6000); log("MULTI viewer telas:", allTiles(get().watch).length, allTiles(get().watch).map(t => t.label).join(" + "));
+      const k = (slot: string) => `${get().watch!.lives[0].liveId}:${slot}`;
       await sleep(2500); await T.shot("view-ambas"); await sleep(1000);
       // divisórias: arrasta cada uma até 30% do seu grupo, depois duplo clique para igualar
       const seps = () => [...document.querySelectorAll("[data-separator]")] as HTMLElement[];
@@ -71,8 +72,24 @@ export async function runAutotest(kind: string) {
       await sleep(500); await T.shot("view-divisoria-mouse");
       seps()[0]?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, clientX: rectMid(seps()[0]).x, clientY: rectMid(seps()[0]).y }));
       await sleep(1200); log("SPLIT depois do duplo clique:", JSON.stringify(S().splits), sizes()); await sleep(800);
-      await setTileOn("v1", false); log("MULTI desliguei v1"); await sleep(2500); await T.shot("view-desligada"); await sleep(2000);
-      await setTileOn("v1", true); toggleSolo("v0"); log("MULTI liguei v1 e ampliei v0"); await sleep(2500); await T.shot("view-foco");
+      await setTileOn(k("v1"), false); log("MULTI desliguei v1"); await sleep(2500); await T.shot("view-desligada"); await sleep(2000);
+      await setTileOn(k("v1"), true); toggleSolo(k("v0")); log("MULTI liguei v1 e ampliei v0"); await sleep(2500); await T.shot("view-foco");
+    } else if (kind === "multilive") {
+      // assiste duas pessoas ao mesmo tempo (rodar dois "host" antes), mexe no volume de uma e fecha a outra
+      while (get().lives.length < 2) await sleep(500);
+      const [a, b] = get().lives;
+      await watchLive(a); await sleep(3000);
+      await watchLive(b, true); set({ statsOpen: true }); await sleep(6000);
+      const w = get().watch!;
+      log("MULTILIVE assistindo:", w.lives.map(l => `${l.nick}(${l.tiles.length} telas, som ${l.audio ? "sim" : "não"})`).join(" + "), "| online:", JSON.stringify(get().users.map(u => [u.nick, (u as any).watchingAll])));
+      wiggle(); await sleep(300); await T.shot("multilive-duas");
+      setPersonVolume(w.lives[0].liveId, 0.3, true);
+      (document.querySelector("[aria-label^='Transmissões abertas']") as HTMLElement)?.click(); await sleep(800); wiggle(); await T.shot("multilive-pessoas");
+      const vols = [...document.querySelectorAll("audio")].map(x => x.volume.toFixed(2) + (x.srcObject ? "" : "(vazio)")).join(" ");
+      log("MULTILIVE volumes dos elementos:", vols, "salvo:", JSON.stringify(S().personVol));
+      closeLive(w.lives[1].liveId); await sleep(2500);
+      log("MULTILIVE depois de fechar uma:", get().watch!.lives.map(l => l.nick).join(", "), "| online:", JSON.stringify(get().users.map(u => [u.nick, (u as any).watchingAll])));
+      await T.shot("multilive-uma");
     } else if (kind === "picker") {
       openPicker(); await sleep(2500); await T.shot("picker");
     } else if (kind === "livepicker") {

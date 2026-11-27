@@ -1,8 +1,8 @@
 import * as React from "react";
-import { Broadcast, RadioButton, UsersThree, Eye, GearSix, SignOut, HardDrives, Copy, Power, ArrowCircleUp, CircleNotch, Monitor } from "@phosphor-icons/react";
+import { Broadcast, RadioButton, UsersThree, Eye, GearSix, SignOut, HardDrives, Copy, Power, ArrowCircleUp, CircleNotch, Monitor, Plus } from "@phosphor-icons/react";
 import { useApp, set } from "@/core/store";
 import { openPicker, copyInvite, stopHosting, logout, installUpdate } from "@/core/session";
-import { watchLive } from "@/core/watch";
+import { watchLive, canMulti } from "@/core/watch";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { IconBtn, Avatar, LiveBadge, SectionTitle } from "./bits";
@@ -10,6 +10,9 @@ import { cn } from "@/lib/utils";
 
 export function Sidebar() {
   const lives = useApp(s => s.lives), users = useApp(s => s.users), live = useApp(s => s.live), watch = useApp(s => s.watch);
+  const watched = new Set(watch?.lives.map(x => x.liveId) || []);
+  // clicar numa transmissão já aberta só volta para o player (não fecha as outras)
+  const open = (l: (typeof lives)[number]) => (watched.has(l.id) ? set({ panel: "watch" }) : watchLive(l));
   const nick = useApp(s => s.nick), connected = useApp(s => s.connected), host = useApp(s => s.host), panel = useApp(s => s.panel);
   const appInfo = useApp(s => s.appInfo), update = useApp(s => s.update);
   const others = lives.filter(l => !(live && l.id === live.liveId));
@@ -69,9 +72,9 @@ export function Sidebar() {
         {others.length === 0 && <p className="px-1 text-xs text-muted-foreground text-shadow-soft">Ninguém transmitindo no momento.</p>}
         <div className="flex flex-col gap-1.5">
           {others.map(l => (
-            <button key={l.id} onClick={() => watchLive(l)}
-              className={cn("chamfer-sm flex items-center gap-2.5 rounded-lg border border-transparent p-2 text-left transition-colors hover:border-border hover:bg-card/70",
-                watch?.liveId === l.id && "border-border bg-card/80")}>
+            <div key={l.id} role="button" tabIndex={0} onClick={() => open(l)} onKeyDown={e => e.key === "Enter" && open(l)}
+              className={cn("chamfer-sm group/live flex cursor-pointer items-center gap-2.5 rounded-lg border border-transparent p-2 text-left transition-colors hover:border-border hover:bg-card/70",
+                watched.has(l.id) && "border-border bg-card/80")}>
               <LiveBadge />
               <div className="min-w-0 flex-1">
                 <div className="truncate font-semibold">{l.nick}</div>
@@ -81,7 +84,11 @@ export function Sidebar() {
                   {l.height ? <span>{l.height}p{l.fps || ""}</span> : null}
                 </div>
               </div>
-            </button>
+              {watch && !watched.has(l.id) && canMulti() && (
+                <IconBtn icon={Plus} label="Assistir junto com a transmissão aberta" size={16} className="size-8 opacity-0 group-hover/live:opacity-100"
+                  onClick={e => { e.stopPropagation(); watchLive(l, true); }} />
+              )}
+            </div>
           ))}
         </div>
 

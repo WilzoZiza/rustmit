@@ -48,7 +48,8 @@ cd server && PUBLIC_IP=127.0.0.1 PASSWORD=teste123 PORT=7100 RTC_PORT=41000 TRAN
 ```
 App com `TRANSMITADA_AUTOTEST=<modo> TRANSMITADA_SERVER=127.0.0.1:7100 TRANSMITADA_PASSWORD=teste123` e `--profile=<nome>`.
 Modos: `host`, `viewer`, `restart` (parar/iniciar/trocar codec), `alter` (alterar ao vivo), `multihost` + `multiview`
-(várias telas; `TRANSMITADA_SRC=4` no host completa 4 telas com janelas; o viewer testa as divisórias), `theater`, `picker`, `livepicker`, `settings`, `themeedit`, `home`, `fpsbench`, `hostserver`.
+(várias telas; `TRANSMITADA_SRC=4` no host completa 4 telas com janelas; o viewer testa as divisórias), `multilive`
+(assiste duas pessoas ao mesmo tempo: rodar dois `host` antes), `theater`, `picker`, `livepicker`, `settings`, `themeedit`, `home`, `fpsbench`, `hostserver`.
 - `TRANSMITADA_SHOT=<pasta>` salva prints (`T.shot("nome")` no autotest). `TRANSMITADA_ANIM=1` abre uma janela de
   animação para medir fps. `TRANSMITADA_UPDATE_URL` aponta o atualizador para um feed de teste.
 - Resultados ficam em `%APPDATA%\Transmitada-<perfil>\transmitada.log` (linhas `HOST`, `VIEWER`, `CICLO`, `MULTI`...).
@@ -92,4 +93,8 @@ Modos: `host`, `viewer`, `restart` (parar/iniciar/trocar codec), `alter` (altera
 - Servidor: faixas por espaço (`v0`..`v3`, `audio`); consumo incremental com compatibilidade para versões antigas.
 - Divisórias entre telas (`Split` no `WatchPanel.tsx`, `react-resizable-panels` v4 via `components/ui/resizable.tsx`):
   `Panel`/`Group` com `overflow: visible` (senão a tela arrastada para reordenar fica cortada). Tamanhos em
-  `settings.splits` (`cols`, `rows`, `top`, `bottom`); duplo clique na divisória volta ao `defaultSize` (igual).
+  `settings.splits` (`g<n>` = linhas e `g<n>r<i>` = cada linha, por número de telas); duplo clique volta ao `defaultSize`.
+- Assistir várias pessoas: `watch.lives` (uma por transmissão; telas com `key` = `<liveId>:<espaço>`). Servidor 1.1.2+
+  responde `features: ["multiwatch"]` no login e aceita `liveId` em consume/resume/pause/stopWatching; com servidor
+  antigo (`canMulti()` falso) "assistir junto" vira troca. O som de cada pessoa toca no próprio `<audio>`; o do player é
+  só o volume geral (volume final = geral × o da pessoa, salvo em `settings.personVol` pelo apelido).

@@ -1,28 +1,36 @@
 import * as React from "react";
-import { ChartLineUp, Users, PictureInPicture, FilmSlate, SignOut, ArrowsOutSimple, Power, PauseCircle, UsersThree, X, Eye } from "@phosphor-icons/react";
-import { useApp, set, type Tile } from "@/core/store";
-import { leaveToHome, setTileOn, toggleSolo } from "@/core/watch";
+import { ChartLineUp, Users, PictureInPicture, FilmSlate, SignOut, ArrowsOutSimple, Power, PauseCircle, UsersThree, X, Eye, UserPlus, SpeakerHigh, SpeakerSlash, Plus } from "@phosphor-icons/react";
+import { useApp, set, allTiles, type Tile, type WatchLive } from "@/core/store";
+import { leaveToHome, setTileOn, toggleSolo, closeLive, watchLive, canMulti, setPersonVolume, togglePersonMute, MAX_WATCH } from "@/core/watch";
 import { toast } from "@/core/util";
 import { MediaPlayer, MediaPlayerAudio, MediaPlayerControls, MediaPlayerVolume, MediaPlayerFullscreen, MediaPlayerVolumeIndicator } from "@/components/ui/media-player";
 import { Sortable, SortableContent, SortableItem } from "@/components/ui/sortable";
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from "@/components/ui/resizable";
+import { Slider } from "@/components/ui/slider";
 import { S, saveSettings } from "@/core/settings";
 import { Button } from "@/components/ui/button";
 import { StreamVideo, IconBtn, LiveBadge, Avatar, SectionTitle } from "./bits";
 import { cn } from "@/lib/utils";
+
+// Item da grade: uma tela ligada ou o aviso de uma transmissão ("Conectando…", "caiu"…)
+type Cell = { key: string; tile?: Tile; live: WatchLive };
 
 export function WatchPanel() {
   const watch = useApp(s => s.watch), theater = useApp(s => s.theater), roomOpen = useApp(s => s.roomOpen), statsOpen = useApp(s => s.statsOpen);
   const audioRef = React.useRef<HTMLAudioElement | null>(null);
   const videos = React.useRef(new Map<string, HTMLVideoElement>());
   const [order, setOrder] = React.useState<string[]>([]);
+  const [master, setMaster] = React.useState({ vol: 1, muted: false });
+  const [peopleOpen, setPeopleOpen] = React.useState(false);
 
-  // som da transmissão no elemento de áudio do player (Dice UI controla volume/mudo dele)
+  // O elemento de áudio do player (Dice UI controla volume/mudo dele) é só o volume geral:
+  // o som de cada pessoa toca no seu próprio elemento, com volume = geral × o da pessoa.
   React.useEffect(() => {
     const a = audioRef.current; if (!a) return;
-    if (a.srcObject !== (watch?.audio || null)) a.srcObject = watch?.audio || null;
-    a.play().catch(() => {});
-  }, [watch?.audio]);
+    const on = () => setMaster({ vol: a.volume, muted: a.muted });
+    a.addEventListener("volumechange", on); on();
+    return () => a.removeEventListener("volumechange", on);
+  }, []);
 
   // atalhos de teclado do player
   React.useEffect(() => {
@@ -34,95 +42,114 @@ export function WatchPanel() {
       if (k === "p") pip();
       if (k === "m" && audioRef.current) audioRef.current.muted = !audioRef.current.muted;
       if (k === "f") { const el = document.querySelector("[data-slot='media-player']") as HTMLElement; document.fullscreenElement ? document.exitFullscreen() : el?.requestFullscreen(); }
-      if (e.key === "Escape" && !document.fullscreenElement) set({ theater: false });
+      if (e.key === "Escape" && !document.fullscreenElement) { if (peopleOpen) setPeopleOpen(false); else set({ theater: false }); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
 
   if (!watch) return null;
-  const sorted = [...watch.tiles].sort((a, b) => {
-    const ia = order.indexOf(a.slot), ib = order.indexOf(b.slot);
-    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.slot.localeCompare(b.slot);
+  const many = watch.lives.length > 1;
+  const tiles = allTiles(watch);
+  const cells: Cell[] = watch.lives.flatMap(l => (l.overlay ? [{ key: `${l.liveId}:aviso`, live: l }] : l.tiles.map(t => ({ key: t.key, tile: t, live: l }))));
+  const sorted = [...cells].sort((a, b) => {
+    const ia = order.indexOf(a.key), ib = order.indexOf(b.key);
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
   });
-  let grid = sorted.filter(t => t.on), strip = sorted.filter(t => !t.on);
-  if (watch.solo && grid.length > 1 && grid.some(t => t.slot === watch.solo)) {
-    strip = [...grid.filter(t => t.slot !== watch.solo), ...strip];
-    grid = grid.filter(t => t.slot === watch.solo);
+  let grid = sorted.filter(c => !c.tile || c.tile.on), strip = sorted.filter(c => c.tile && !c.tile.on);
+  if (watch.solo && grid.length > 1 && grid.some(c => c.key === watch.solo)) {
+    strip = [...grid.filter(c => c.key !== watch.solo && c.tile), ...strip];
+    grid = grid.filter(c => c.key === watch.solo);
   }
-  const multi = watch.tiles.length > 1;
+  const multi = cells.length > 1;
+  const labelOf = (c: Cell) => !c.tile ? c.live.nick : many ? (c.live.tiles.length > 1 ? `${c.live.nick} · ${c.tile.label}` : c.live.nick) : c.tile.label;
 
   // janela flutuante: a tela ampliada ou a primeira ligada
   function pip() {
     const w = useApp.getState().watch; if (!w) return;
-    const slot = w.solo || w.tiles.find(t => t.on)?.slot;
-    const v = slot && videos.current.get(slot);
+    const key = w.solo || allTiles(w).find(t => t.on)?.key;
+    const v = key && videos.current.get(key);
     if (!v) return toast("Nenhuma tela ligada para abrir na janela flutuante.");
     (document.pictureInPictureElement ? document.exitPictureInPicture() : v.requestPictureInPicture()).catch(e => toast("Não deu para abrir a janela flutuante: " + e.message, 4000, "error"));
   }
-  const setVideo = (slot: string) => (el: HTMLVideoElement | null) => { if (el) videos.current.set(slot, el); else videos.current.delete(slot); };
+  const setVideo = (key: string) => (el: HTMLVideoElement | null) => { if (el) videos.current.set(key, el); else videos.current.delete(key); };
 
-  const tileView = (t: Tile, mini: boolean) => (
-    <div key={t.slot} onClick={() => (!t.on ? setTileOn(t.slot, true) : mini ? toggleSolo(t.slot) : undefined)}
-      onDoubleClick={() => { if (t.on && !mini) multi ? toggleSolo(t.slot) : document.fullscreenElement ? document.exitFullscreen() : (document.querySelector("[data-slot='media-player']") as HTMLElement)?.requestFullscreen(); }}
-      className={cn("chamfer group relative min-h-0 min-w-0 overflow-hidden bg-black",
-        mini ? "h-full w-[190px] shrink-0 cursor-pointer rounded-lg border outline-2 outline-transparent hover:outline-primary" : "size-full rounded-md")}>
-      <StreamVideo stream={t.stream} videoRef={setVideo(t.slot)} className={cn(!t.on && "brightness-50 grayscale")} />
-      {multi && (
-        <div className={cn("chamfer-sm glass absolute top-2 left-2 flex max-w-[calc(100%-16px)] items-center gap-0.5 rounded-md border py-0.5 pr-0.5 pl-2.5 text-xs transition-opacity",
-          mini ? "top-auto bottom-1.5 left-1.5 opacity-100" : "opacity-0 group-hover:opacity-100")}>
-          <span className="mr-1 truncate">{t.label}</span>
-          {!mini && <IconBtn icon={ArrowsOutSimple} label="Ampliar esta tela (duplo clique)" size={14} className="size-6" onClick={(e) => { e.stopPropagation(); toggleSolo(t.slot); }} />}
-          {t.on && <IconBtn icon={Power} label="Desligar esta tela (para de baixar)" size={14} className="size-6" onClick={(e) => { e.stopPropagation(); setTileOn(t.slot, false); }} />}
-        </div>
-      )}
-      {!t.on && <div className="absolute inset-0 grid place-items-center bg-black/60 p-2 text-center text-xs font-semibold"><span><PauseCircle size={22} className="mx-auto mb-1" />desligada · clique para ligar</span></div>}
+  const notice = (c: Cell) => (
+    <div key={c.key} className="chamfer relative flex size-full min-h-0 min-w-0 flex-col items-center justify-center gap-3 overflow-hidden rounded-md bg-black/70 p-6 text-center">
+      {c.live.overlay?.spinner && <div className="spinner" />}
+      <div>{c.live.overlay?.text}</div>
+      {many ? <Button variant="secondary" size="sm" className="chamfer-sm" onClick={() => closeLive(c.live.liveId)}><X /> Parar de assistir {c.live.nick}</Button>
+        : c.live.overlay?.back && <Button variant="secondary" className="chamfer-sm" onClick={leaveToHome}>Voltar</Button>}
     </div>
   );
+
+  const tileView = (c: Cell, mini: boolean) => {
+    const t = c.tile!;
+    return (
+      <div key={c.key} onClick={() => (!t.on ? setTileOn(t.key, true) : mini ? toggleSolo(t.key) : undefined)}
+        onDoubleClick={() => { if (t.on && !mini) multi ? toggleSolo(t.key) : document.fullscreenElement ? document.exitFullscreen() : (document.querySelector("[data-slot='media-player']") as HTMLElement)?.requestFullscreen(); }}
+        className={cn("chamfer group relative min-h-0 min-w-0 overflow-hidden bg-black",
+          mini ? "h-full w-[190px] shrink-0 cursor-pointer rounded-lg border outline-2 outline-transparent hover:outline-primary" : "size-full rounded-md")}>
+        <StreamVideo stream={t.stream} videoRef={setVideo(t.key)} className={cn(!t.on && "brightness-50 grayscale")} />
+        {multi && (
+          <div className={cn("chamfer-sm glass absolute top-2 left-2 flex max-w-[calc(100%-16px)] items-center gap-0.5 rounded-md border py-0.5 pr-0.5 pl-2.5 text-xs transition-opacity",
+            mini ? "top-auto bottom-1.5 left-1.5 opacity-100" : "opacity-0 group-hover:opacity-100")}>
+            <span className="mr-1 truncate">{labelOf(c)}</span>
+            {!mini && <IconBtn icon={ArrowsOutSimple} label="Ampliar esta tela (duplo clique)" size={14} className="size-6" onClick={(e) => { e.stopPropagation(); toggleSolo(t.key); }} />}
+            {t.on && <IconBtn icon={Power} label="Desligar esta tela (para de baixar)" size={14} className="size-6" onClick={(e) => { e.stopPropagation(); setTileOn(t.key, false); }} />}
+            {many && !mini && <IconBtn icon={X} label={`Parar de assistir ${c.live.nick}`} size={14} className="size-6" onClick={(e) => { e.stopPropagation(); closeLive(c.live.liveId); }} />}
+          </div>
+        )}
+        {!t.on && <div className="absolute inset-0 grid place-items-center bg-black/60 p-2 text-center text-xs font-semibold"><span><PauseCircle size={22} className="mx-auto mb-1" />desligada · clique para ligar</span></div>}
+      </div>
+    );
+  };
+
+  // grade com divisórias: até 2 colunas (até 4 itens), 3 colunas (até 9), 4 colunas (mais que isso)
+  const item = (c: Cell) => (
+    <SortableItem key={c.key} value={c.key} asHandle={multi && !watch.solo && !!c.tile} className="relative size-full min-h-0 min-w-0 data-dragging:z-20">
+      {c.tile ? tileView(c, false) : notice(c)}
+    </SortableItem>
+  );
+  const layout = () => {
+    const n = grid.length;
+    if (n <= 1) return grid.map(item);
+    const cols = n <= 2 ? n : n <= 4 ? 2 : n <= 9 ? 3 : 4;
+    const rows: Cell[][] = [];
+    for (let i = 0; i < n; i += cols) rows.push(grid.slice(i, i + cols));
+    if (rows.length === 1) return <Split name={`g${n}r0`}>{rows[0].map(item)}</Split>;
+    return <Split name={`g${n}`} vertical>{rows.map((r, i) => <Split key={i} name={`g${n}r${i}`}>{r.map(item)}</Split>)}</Split>;
+  };
+
+  const title = many ? watch.lives.map(l => l.nick).join(" · ") : `${watch.lives[0]?.nick || ""}${watch.lives[0]?.title ? ` — ${watch.lives[0].title}` : ""}`;
 
   return (
     <div className="flex h-full min-h-0">
       <MediaPlayer autoHide className="chamfer relative m-0 flex min-w-0 flex-1 flex-col overflow-hidden bg-black data-[state=fullscreen]:m-0">
-        <MediaPlayerAudio ref={audioRef} autoPlay className="hidden" />
+        <MediaPlayerAudio ref={audioRef} className="hidden" />
+        {watch.lives.map(l => <PersonAudio key={l.liveId} stream={l.audio} volume={master.muted || l.muted ? 0 : master.vol * l.vol} />)}
         {/* telas ligadas: arraste a tela para reordenar e as divisórias para redimensionar (duplo clique iguala) */}
-        <Sortable value={grid} getItemValue={t => t.slot} orientation="mixed" onValueChange={items => setOrder([...items.map(t => t.slot), ...strip.map(t => t.slot)])}>
-          <SortableContent className="flex min-h-0 flex-1">
-            {(() => {
-              const item = (t: Tile) => <SortableItem key={t.slot} value={t.slot} asHandle={multi && !watch.solo} className="relative size-full min-h-0 min-w-0 data-dragging:z-20">{tileView(t, false)}</SortableItem>;
-              if (grid.length <= 1) return grid.map(item);
-              if (grid.length === 2) return <Split name="cols">{grid.map(item)}</Split>;
-              return (
-                <Split name="rows" vertical>
-                  <Split name="top">{grid.slice(0, 2).map(item)}</Split>
-                  <Split name="bottom">{grid.slice(2).map(item)}</Split>
-                </Split>
-              );
-            })()}
-          </SortableContent>
+        <Sortable value={grid} getItemValue={c => c.key} orientation="mixed" onValueChange={items => setOrder([...items.map(c => c.key), ...strip.map(c => c.key)])}>
+          <SortableContent className="flex min-h-0 flex-1">{layout()}</SortableContent>
         </Sortable>
-        {strip.length > 0 && <div className="flex h-[118px] shrink-0 gap-1.5 overflow-x-auto bg-black p-1.5">{strip.map(t => tileView(t, true))}</div>}
-        {watch.tiles.length > 0 && grid.length === 0 && (
+        {strip.length > 0 && <div className="flex h-[118px] shrink-0 gap-1.5 overflow-x-auto bg-black p-1.5">{strip.map(c => tileView(c, true))}</div>}
+        {tiles.length > 0 && grid.length === 0 && (
           <div className="pointer-events-none absolute inset-0 bottom-32 grid place-items-center text-muted-foreground">Todas as telas estão desligadas. Clique numa miniatura para ligar.</div>
         )}
 
         {statsOpen && watch.stats && (
           <pre className="chamfer-sm glass pointer-events-none absolute top-3 left-3 m-0 rounded-md border px-3 py-2 font-mono text-[12px] leading-relaxed">{watch.stats}</pre>
         )}
-        {watch.overlay && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/70 p-6 text-center">
-            {watch.overlay.spinner && <div className="spinner" />}
-            <div>{watch.overlay.text}</div>
-            {watch.overlay.back && <Button variant="secondary" className="chamfer-sm" onClick={leaveToHome}>Voltar</Button>}
-          </div>
-        )}
         <MediaPlayerVolumeIndicator />
+        {peopleOpen && <PeoplePanel onClose={() => setPeopleOpen(false)} bottom={strip.length > 0} />}
 
         <MediaPlayerControls className={cn("chamfer-sm glass absolute inset-x-3 bottom-3 flex items-center gap-1.5 rounded-xl border px-3 py-2", strip.length > 0 && "bottom-[130px]")}>
           <MediaPlayerVolume expandable />
           <div className="ml-2 flex min-w-0 flex-1 items-center gap-2">
             <LiveBadge />
-            <span className="truncate font-semibold">{watch.nick}{watch.title ? ` — ${watch.title}` : ""}</span>
+            <span className="truncate font-semibold">{title}</span>
           </div>
+          <IconBtn icon={many ? UsersThree : UserPlus} label={many ? "Transmissões abertas: volume de cada pessoa e assistir mais alguém" : "Assistir mais alguém ao mesmo tempo"} active={peopleOpen} onClick={() => setPeopleOpen(!peopleOpen)} />
           <IconBtn icon={ChartLineUp} label="Estatísticas" active={statsOpen} onClick={() => set({ statsOpen: !statsOpen })} />
           <IconBtn icon={Users} label="Quem está na sala (U)" active={roomOpen} onClick={() => set({ roomOpen: !roomOpen })} />
           <IconBtn icon={PictureInPicture} label="Janela flutuante: fica por cima dos outros programas (P)" onClick={pip} />
@@ -133,6 +160,61 @@ export function WatchPanel() {
       </MediaPlayer>
 
       {roomOpen && <RoomPanel />}
+    </div>
+  );
+}
+
+// Som de uma pessoa (cada transmissão toca no seu próprio elemento)
+function PersonAudio({ stream, volume }: { stream: MediaStream | null; volume: number }) {
+  const ref = React.useRef<HTMLAudioElement>(null);
+  React.useEffect(() => {
+    const a = ref.current; if (!a) return;
+    if (a.srcObject !== stream) a.srcObject = stream;
+    if (stream) a.play().catch(() => {});
+  }, [stream]);
+  React.useEffect(() => { if (ref.current) ref.current.volume = Math.max(0, Math.min(1, volume)); }, [volume]);
+  return <audio ref={ref} autoPlay className="hidden" />;
+}
+
+// Painel "transmissões abertas" (dentro do player, funciona em tela cheia): volume de cada pessoa,
+// parar de assistir uma delas e assistir mais alguém junto.
+function PeoplePanel({ onClose, bottom }: { onClose: () => void; bottom: boolean }) {
+  const watch = useApp(s => s.watch), lives = useApp(s => s.lives), me = useApp(s => s.nick);
+  if (!watch) return null;
+  const watched = new Set(watch.lives.map(l => l.liveId));
+  const others = lives.filter(l => l.nick !== me && !watched.has(l.id));
+  const multiOk = canMulti(), full = watch.lives.length >= MAX_WATCH;
+  return (
+    <div className={cn("chamfer glass absolute right-3 z-30 flex w-[320px] flex-col gap-1 rounded-xl border p-3 shadow-xl", bottom ? "bottom-[196px]" : "bottom-[74px]")}
+      onClick={e => e.stopPropagation()}>
+      <div className="flex items-center gap-2"><UsersThree size={18} /><b className="flex-1">Assistindo</b>
+        <IconBtn icon={X} label="Fechar (Esc)" size={14} className="size-7" onClick={onClose} /></div>
+      {watch.lives.map(l => (
+        <div key={l.liveId} className="flex flex-col gap-1.5 rounded-md px-1.5 py-1.5 hover:bg-accent/40">
+          <div className="flex items-center gap-2">
+            <Avatar nick={l.nick} size={24} />
+            <span className="flex-1 truncate text-sm font-semibold">{l.nick}</span>
+            {watch.lives.length > 1 && <IconBtn icon={X} label={`Parar de assistir ${l.nick}`} size={14} className="size-7" onClick={() => closeLive(l.liveId)} />}
+          </div>
+          <div className="flex items-center gap-2">
+            <IconBtn icon={l.muted || l.vol === 0 ? SpeakerSlash : SpeakerHigh} label={l.muted ? "Ligar o som desta pessoa" : "Silenciar esta pessoa"} size={14} className="size-7" active={l.muted} onClick={() => togglePersonMute(l.liveId)} />
+            <Slider min={0} max={1} step={0.01} value={[l.muted ? 0 : l.vol]} className="flex-1"
+              onValueChange={v => setPersonVolume(l.liveId, v[0])} onValueCommit={v => setPersonVolume(l.liveId, v[0], true)} />
+            <span className="w-9 text-right text-xs text-muted-foreground tabular-nums">{Math.round((l.muted ? 0 : l.vol) * 100)}%</span>
+          </div>
+        </div>
+      ))}
+      <SectionTitle icon={UserPlus}>Assistir junto</SectionTitle>
+      {!multiOk ? <p className="px-1.5 text-xs text-muted-foreground">O servidor é de uma versão antiga e só deixa assistir uma transmissão por vez. Atualize o app de quem hospeda.</p>
+        : full ? <p className="px-1.5 text-xs text-muted-foreground">Máximo de {MAX_WATCH} transmissões ao mesmo tempo.</p>
+        : others.length === 0 ? <p className="px-1.5 text-xs text-muted-foreground">Ninguém mais transmitindo agora.</p>
+        : others.map(l => (
+          <button key={l.id} onClick={() => watchLive(l, true)}
+            className="chamfer-sm flex items-center gap-2 rounded-md px-1.5 py-1.5 text-left text-sm hover:bg-accent/60">
+            <Avatar nick={l.nick} size={24} /><span className="flex-1 truncate">{l.nick}</span>
+            <span className="flex items-center gap-1 text-xs text-muted-foreground"><Plus size={14} /> Assistir junto</span>
+          </button>
+        ))}
     </div>
   );
 }
@@ -155,32 +237,38 @@ function Split({ name, vertical, children }: { name: string; vertical?: boolean;
               <div className="chamfer-sm pointer-events-none h-10 w-1.5 shrink-0 rounded-full bg-foreground/70 opacity-0 shadow transition-opacity group-hover/sep:opacity-100 group-data-[separator=active]/sep:bg-primary-foreground group-data-[separator=active]/sep:opacity-100" />
             </ResizableHandle>
           )}
-          <ResizablePanel id={ids[i]} defaultSize={`${100 / children.length}`} minSize="15" style={{ overflow: "visible" }} className="flex min-h-0 min-w-0">{c}</ResizablePanel>
+          <ResizablePanel id={ids[i]} defaultSize={`${100 / children.length}`} minSize={children.length > 2 ? "10" : "15"} style={{ overflow: "visible" }} className="flex min-h-0 min-w-0">{c}</ResizablePanel>
         </React.Fragment>
       ))}
     </ResizablePanelGroup>
   );
 }
 
+// "Na sala": quem transmite e quem assiste, para cada transmissão aberta
 function RoomPanel() {
-  const room = useApp(s => s.watch?.room), me = useApp(s => s.nick), theater = useApp(s => s.theater);
-  if (!room) return null;
+  const lives = useApp(s => s.watch?.lives), me = useApp(s => s.nick), theater = useApp(s => s.theater);
+  if (!lives?.length) return null;
   const person = (nick: string, extra?: React.ReactNode) => (
     <div key={nick} className="flex items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-accent/60">
       <Avatar nick={nick} size={26} />
       <span className="flex-1 truncate text-sm">{nick}{nick === me && <span className="text-muted-foreground"> (você)</span>}</span>{extra}
     </div>
   );
+  const count = lives.reduce((a, l) => a + (l.room ? l.room.viewers.length + 1 : 0), 0);
   return (
     <aside className="glass-side flex w-[240px] shrink-0 flex-col border-l p-3">
       <div className="flex items-center gap-2"><UsersThree size={18} /><b className="flex-1">Na sala</b>
-        <span className="chamfer-sm rounded-full border px-2 text-xs text-muted-foreground">{room.viewers.length + 1}</span>
+        <span className="chamfer-sm rounded-full border px-2 text-xs text-muted-foreground">{count}</span>
         <IconBtn icon={X} label="Esconder (U)" size={14} className="size-7" onClick={() => set({ roomOpen: false })} /></div>
-      <SectionTitle>Transmitindo</SectionTitle>
-      {person(room.owner?.nick || "?", <LiveBadge small />)}
-      <SectionTitle icon={Eye}>Assistindo · {room.viewers.length}</SectionTitle>
       <div className="flex flex-1 flex-col overflow-y-auto">
-        {room.viewers.length ? room.viewers.map(v => person(v.nick)) : <p className="px-2 text-xs text-muted-foreground">Só você por enquanto.</p>}
+        {lives.map(l => l.room && (
+          <React.Fragment key={l.liveId}>
+            <SectionTitle>Transmitindo</SectionTitle>
+            {person(l.room.owner?.nick || l.nick, <LiveBadge small />)}
+            <SectionTitle icon={Eye}>Assistindo{lives.length > 1 ? ` ${l.nick}` : ""} · {l.room.viewers.length}</SectionTitle>
+            {l.room.viewers.length ? l.room.viewers.map(v => person(v.nick)) : <p className="px-2 text-xs text-muted-foreground">Só você por enquanto.</p>}
+          </React.Fragment>
+        ))}
       </div>
       {theater && <Button variant="ghost" size="sm" onClick={() => set({ theater: false })}>Sair do modo teatro</Button>}
     </aside>
