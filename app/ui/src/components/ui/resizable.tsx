@@ -22,9 +22,11 @@ function ResizablePanel({ ...props }: ResizablePrimitive.PanelProps) {
   return <ResizablePrimitive.Panel data-slot="resizable-panel" {...props} />
 }
 
+// Adaptado: o original descartava os filhos (só desenhava o puxador do withHandle)
 function ResizableHandle({
   withHandle,
   className,
+  children,
   ...props
 }: ResizablePrimitive.SeparatorProps & {
   withHandle?: boolean
@@ -43,6 +45,7 @@ function ResizableHandle({
           <GripVerticalIcon className="size-2.5" />
         </div>
       )}
+      {children}
     </ResizablePrimitive.Separator>
   )
 }

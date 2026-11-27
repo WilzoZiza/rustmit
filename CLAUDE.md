@@ -73,6 +73,8 @@ Modos: `host`, `viewer`, `restart` (parar/iniciar/trocar codec), `alter` (altera
 - Seletor de cor do Dice UI só aplica mudança com o popover aberto (ao montar ele "arredonda" a cor).
 - Componentes do Dice UI usam a API do Base UI: `tooltip.tsx` e `popover.tsx` foram adaptados para aceitar
   `render`/`nativeButton`/`delay`/`container`. Não sobrescrever com o CLI sem reaplicar.
+- `resizable.tsx` (divisórias) foi adaptado para mostrar os filhos do `ResizableHandle` (o original os descartava).
+  A linha da divisória é ajustada por `useSeparatorLines` (`WatchPanel.tsx`) para cobrir só a área do vídeo.
 - Sliders do player (`media-player.tsx`): o `data-slider` (área de clique ampliada via `::before`) fica no
   `SliderPrimitive.Control`, não no `Root`. No Base UI o arraste é tratado no Control; com a camada no Root o volume
   não mexia com o mouse.

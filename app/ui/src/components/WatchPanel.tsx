@@ -22,6 +22,8 @@ export function WatchPanel() {
   const [order, setOrder] = React.useState<string[]>([]);
   const [master, setMaster] = React.useState({ vol: 1, muted: false });
   const [peopleOpen, setPeopleOpen] = React.useState(false);
+  const rootRef = React.useRef<HTMLDivElement>(null);
+  useSeparatorLines(rootRef);
 
   // O elemento de áudio do player (Dice UI controla volume/mudo dele) é só o volume geral:
   // o som de cada pessoa toca no seu próprio elemento, com volume = geral × o da pessoa.
@@ -124,7 +126,7 @@ export function WatchPanel() {
   const title = many ? watch.lives.map(l => l.nick).join(" · ") : `${watch.lives[0]?.nick || ""}${watch.lives[0]?.title ? ` — ${watch.lives[0].title}` : ""}`;
 
   return (
-    <div className="flex h-full min-h-0">
+    <div ref={rootRef} className="flex h-full min-h-0">
       <MediaPlayer autoHide className="chamfer relative m-0 flex min-w-0 flex-1 flex-col overflow-hidden bg-black data-[state=fullscreen]:m-0">
         <MediaPlayerAudio ref={audioRef} className="hidden" />
         {watch.lives.map(l => <PersonAudio key={l.liveId} stream={l.audio} volume={master.muted || l.muted ? 0 : master.vol * l.vol} />)}
@@ -233,8 +235,11 @@ function Split({ name, vertical, children }: { name: string; vertical?: boolean;
         <React.Fragment key={ids[i]}>
           {i > 0 && (
             <ResizableHandle title="Arraste para mudar o tamanho das telas · duplo clique deixa do mesmo tamanho"
-              className="group/sep z-10 w-1 bg-border/50 transition-colors after:w-3 aria-[orientation=horizontal]:h-1 aria-[orientation=horizontal]:after:h-3 data-[separator=active]:bg-primary data-[separator=hover]:bg-primary/60">
-              <div className="chamfer-sm pointer-events-none h-10 w-1.5 shrink-0 rounded-full bg-foreground/70 opacity-0 shadow transition-opacity group-hover/sep:opacity-100 group-data-[separator=active]/sep:bg-primary-foreground group-data-[separator=active]/sep:opacity-100" />
+              className="group/sep z-10 w-1 bg-transparent after:w-3 aria-[orientation=horizontal]:h-1 aria-[orientation=horizontal]:after:h-3">
+              {/* a linha só cobre a altura (ou largura) das telas vizinhas, não as faixas pretas; ver useSeparatorLines */}
+              <span data-sepline className="pointer-events-none absolute inset-0 flex items-center justify-center bg-border/50 transition-colors group-data-[separator=hover]/sep:bg-primary/60 group-data-[separator=active]/sep:bg-primary">
+                <span className="chamfer-sm h-10 w-1.5 shrink-0 rounded-full bg-foreground/70 opacity-0 shadow transition-opacity group-hover/sep:opacity-100 group-aria-[orientation=horizontal]/sep:h-1.5 group-aria-[orientation=horizontal]/sep:w-10 group-data-[separator=active]/sep:bg-primary-foreground group-data-[separator=active]/sep:opacity-100" />
+              </span>
             </ResizableHandle>
           )}
           <ResizablePanel id={ids[i]} defaultSize={`${100 / children.length}`} minSize={children.length > 2 ? "10" : "15"} style={{ overflow: "visible" }} className="flex min-h-0 min-w-0">{c}</ResizablePanel>
@@ -242,6 +247,47 @@ function Split({ name, vertical, children }: { name: string; vertical?: boolean;
       ))}
     </ResizablePanelGroup>
   );
+}
+
+// Ajusta a linha de cada divisória à área onde o vídeo aparece de fato (o vídeo fica centralizado com faixas
+// pretas em volta): numa divisória em pé, a linha vai do topo da tela mais alta ao pé dela; deitada, idem na largura.
+// A área de arraste continua do tamanho do painel inteiro.
+function useSeparatorLines(rootRef: React.RefObject<HTMLDivElement | null>) {
+  React.useEffect(() => {
+    const root = rootRef.current; if (!root) return;
+    let raf = 0;
+    const content = (v: HTMLVideoElement) => {
+      const r = v.getBoundingClientRect();
+      if (!v.videoWidth || !v.videoHeight) return r;
+      const k = Math.min(r.width / v.videoWidth, r.height / v.videoHeight), w = v.videoWidth * k, h = v.videoHeight * k;
+      return { left: r.left + (r.width - w) / 2, top: r.top + (r.height - h) / 2, right: r.left + (r.width + w) / 2, bottom: r.top + (r.height + h) / 2 };
+    };
+    const update = () => {
+      raf = 0;
+      for (const sep of root.querySelectorAll<HTMLElement>("[data-slot='resizable-handle']")) {
+        const line = sep.querySelector<HTMLElement>("[data-sepline]"); if (!line) continue;
+        const standing = sep.getAttribute("aria-orientation") !== "horizontal";
+        const vids = [sep.previousElementSibling, sep.nextElementSibling].flatMap(el => el ? [...el.querySelectorAll("video")] : []);
+        const rects = vids.map(content);
+        const s = sep.getBoundingClientRect();
+        if (!rects.length) { line.style.inset = "0"; continue; }
+        if (standing) {
+          const a = Math.max(s.top, Math.min(...rects.map(r => r.top))), b = Math.min(s.bottom, Math.max(...rects.map(r => r.bottom)));
+          line.style.inset = `${a - s.top}px 0 ${s.bottom - b}px 0`;
+        } else {
+          const a = Math.max(s.left, Math.min(...rects.map(r => r.left))), b = Math.min(s.right, Math.max(...rects.map(r => r.right)));
+          line.style.inset = `0 ${s.right - b}px 0 ${a - s.left}px`;
+        }
+      }
+    };
+    const schedule = () => { if (!raf) raf = requestAnimationFrame(update); };
+    const ro = new ResizeObserver(schedule);
+    ro.observe(root);
+    const vids = [...root.querySelectorAll("video")];
+    vids.forEach(v => { ro.observe(v); v.addEventListener("resize", schedule); v.addEventListener("loadedmetadata", schedule); });
+    schedule();
+    return () => { ro.disconnect(); cancelAnimationFrame(raf); vids.forEach(v => { v.removeEventListener("resize", schedule); v.removeEventListener("loadedmetadata", schedule); }); };
+  });
 }
 
 // "Na sala": quem transmite e quem assiste, para cada transmissão aberta
