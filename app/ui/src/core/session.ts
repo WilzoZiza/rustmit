@@ -22,6 +22,8 @@ export async function init() {
   T.onHostChanged((i: any) => setHost(i));
   T.onUpdate((u: any) => set({ update: u }));
   T.updateStatus().then((u: any) => set({ update: u }));
+  // "Reiniciar e atualizar" pela bandeja ou pela notificação do Windows: mesmo caminho do botão da interface
+  T.onUpdateInstallRequest?.(() => { log("atualização pedida pela bandeja/notificação"); installUpdate(); });
   T.onShortcut(() => { log("atalho global acionado"); shortcutToggle(); });
   T.onCursorRecapture?.((why: string) => recaptureForCursor(why));
   // Bandeja do Windows: o menu e a dica do ícone mostram se está ao vivo ou assistindo

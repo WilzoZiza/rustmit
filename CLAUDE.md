@@ -52,7 +52,9 @@ Modos: `host`, `viewer`, `restart` (parar/iniciar/trocar codec), `alter` (altera
 (assiste duas pessoas ao mesmo tempo: rodar dois `host` antes), `cursorview` (conta a seta no centro do vídeo recebido;
 rodar com um `host` e uma janela verde que esconde o cursor), `avatar` (rodar duas instâncias), `theater`, `picker`, `livepicker`, `settings`, `themeedit`, `home`, `fpsbench`, `hostserver`.
 - `TRANSMITADA_SHOT=<pasta>` salva prints (`T.shot("nome")` no autotest). `TRANSMITADA_ANIM=1` abre uma janela de
-  animação para medir fps. `TRANSMITADA_UPDATE_URL` aponta o atualizador para um feed de teste.
+  animação para medir fps. `TRANSMITADA_UPDATE_URL` aponta o atualizador para um feed de teste
+  (funciona até sem empacotar: cache separado `transmitada-updater-teste` e instalação só simulada);
+  `TRANSMITADA_UPDATE_AUTOCLICK=1` simula o clique na notificação de "atualização pronta" (app na bandeja).
 - Resultados ficam em `%APPDATA%\Transmitada-<perfil>\transmitada.log` (linhas `HOST`, `VIEWER`, `CICLO`, `MULTI`...).
   `interface caiu: crashed 143` e o erro de AudioContext no fim são só o `timeout` matando o processo.
 - Apagar os perfis de teste (`%APPDATA%\Transmitada-<perfil>`) depois.

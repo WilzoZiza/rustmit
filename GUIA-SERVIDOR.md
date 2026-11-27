@@ -57,4 +57,7 @@ Passe o endereço e a senha para os amigos, e pronto.
 ### Comandos úteis (na VPS)
 - Ver o que está acontecendo: `sudo journalctl -u transmitada -f`
 - Trocar a senha: `sudo nano /opt/transmitada/server/config.json` e depois `sudo systemctl restart transmitada`
-- Atualizar para a versão nova: rode de novo o comando do passo 4
+- Atualizar para a versão nova: rode de novo o comando do passo 4. A senha e as configurações são mantidas.
+  Quem estiver transmitindo cai por alguns segundos, então avise o grupo antes. Para conferir, rode
+  `sudo journalctl -u transmitada -n 20` e procure "ouvindo em :7000". Se os ícones dos amigos e o "assistir várias
+  pessoas" funcionarem, o servidor está na versão nova.

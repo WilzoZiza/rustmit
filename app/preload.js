@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld("transmitada", {
   updateCheck: () => ipcRenderer.invoke("update:check"),
   updateInstall: () => ipcRenderer.invoke("update:install"),
   onUpdate: (fn) => ipcRenderer.on("update:status", (_e, s) => fn(s)),
+  onUpdateInstallRequest: (fn) => ipcRenderer.on("update:install-request", () => fn()),
 
   listAudioApps: () => ipcRenderer.invoke("audio:apps"),
   // Recebe PCM float32 estéreo 48 kHz: onChunk(key, ArrayBuffer)

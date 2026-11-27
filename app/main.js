@@ -122,8 +122,10 @@ app.on("before-quit", () => { quitting = true; });
 function quitApp() { quitting = true; app.quit(); }
 function trayMenu() {
   const t = trayState;
+  const upd = updateState.state === "ready" ? updateState.version : "";
   return Menu.buildFromTemplate([
     { label: "Abrir o " + NAME, click: showWindow },
+    ...(upd ? [{ label: "Reiniciar e atualizar para " + upd, click: requestUpdateInstall }] : []),
     { type: "separator" },
     { label: t.live ? "Encerrar transmissão" : "Começar transmissão", enabled: t.app, click: () => win?.webContents.send("shortcut:fired") },
     { type: "separator" },
@@ -134,7 +136,8 @@ function updateTray() {
   if (!tray) return;
   const t = trayState;
   const status = t.live ? `ao vivo${t.viewers ? ` · ${t.viewers} assistindo` : ""}` : t.watching ? `assistindo ${t.watching}` : "";
-  tray.setToolTip((NAME + (status ? " — " + status : "")).slice(0, 127));
+  const upd = updateState.state === "ready" ? `\nVersão ${updateState.version} pronta: menu → Reiniciar e atualizar` : "";
+  tray.setToolTip((NAME + (status ? " — " + status : "") + upd).slice(0, 127));
   tray.setContextMenu(trayMenu());
 }
 function createTray() {
@@ -142,6 +145,7 @@ function createTray() {
     tray = new Tray(nativeImage.createFromPath(path.join(__dirname, "build", "icon.ico")));
     tray.on("click", showWindow);
     tray.on("double-click", showWindow);
+    tray.on("balloon-click", () => updateState.state === "ready" ? onUpdateNoticeClick() : showWindow());
     updateTray();
   } catch (e) { console.warn("bandeja indisponível", e.message); }
 }
@@ -549,22 +553,35 @@ ipcMain.on("notify", (_e, { title, body }) => { try { const n = new Notification
 // Instala ao fechar o app, ou na hora se a pessoa clicar em "Reiniciar e atualizar".
 const { autoUpdater } = require("electron-updater");
 let updateState = { state: "idle" };
-function sendUpdate(s) { updateState = { ...updateState, ...s }; win?.webContents.send("update:status", updateState); }
+function sendUpdate(s) {
+  const wasReady = updateState.state === "ready";
+  updateState = { ...updateState, ...s };
+  win?.webContents.send("update:status", updateState);
+  if (wasReady !== (updateState.state === "ready")) updateTray();   // o menu da bandeja só muda ao ficar pronta
+}
 function setupUpdater() {
   const isTestProfile = process.argv.some(a => a.startsWith("--profile="));
   // TRANSMITADA_UPDATE_URL: servidor de atualização de teste (liga o atualizador até em perfil de teste)
   const testFeed = process.env.TRANSMITADA_UPDATE_URL;
-  if (!app.isPackaged || (isTestProfile && !testFeed)) { updateState = { state: "dev" }; return; }
+  if (!testFeed && (!app.isPackaged || isTestProfile)) { updateState = { state: "dev" }; return; }
   if (testFeed) autoUpdater.setFeedURL({ provider: "generic", url: testFeed });
+  if (!app.isPackaged) {
+    // Teste sem empacotar (electron.exe .): config do atualizador no perfil de teste, com cache separado do
+    // app instalado (senão o instalador de teste iria para a fila do app de verdade). Nunca instala nada.
+    const cfg = path.join(app.getPath("userData"), "dev-app-update.yml");
+    fs.writeFileSync(cfg, `provider: generic\nurl: ${testFeed}\nupdaterCacheDirName: transmitada-updater-teste\n`);
+    autoUpdater.forceDevUpdateConfig = true;
+    autoUpdater.updateConfigPath = cfg;
+  }
   autoUpdater.autoDownload = true;
-  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.autoInstallOnAppQuit = app.isPackaged;
   autoUpdater.disableWebInstaller = true;
   autoUpdater.logger = { info: (m) => console.log("[update]", m), warn: (m) => console.warn("[update]", m), error: (m) => console.error("[update]", m), debug() {} };
   autoUpdater.on("checking-for-update", () => sendUpdate({ state: "checking" }));
   autoUpdater.on("update-not-available", () => sendUpdate({ state: "uptodate", checkedAt: Date.now() }));
   autoUpdater.on("update-available", (i) => sendUpdate({ state: "downloading", version: i.version, percent: 0 }));
   autoUpdater.on("download-progress", (p) => sendUpdate({ state: "downloading", percent: Math.round(p.percent) }));
-  autoUpdater.on("update-downloaded", (i) => sendUpdate({ state: "ready", version: i.version }));
+  autoUpdater.on("update-downloaded", (i) => { sendUpdate({ state: "ready", version: i.version }); notifyUpdateReady(i.version); });
   autoUpdater.on("error", (e) => sendUpdate({ state: "error", error: String(e?.message || e).split("\n")[0] }));
   const check = () => autoUpdater.checkForUpdates().catch(e => console.warn("[update]", e.message));
   setTimeout(check, 5000);
@@ -577,11 +594,54 @@ ipcMain.handle("update:check", async () => {
   try { await autoUpdater.checkForUpdates(); } catch (e) { sendUpdate({ state: "error", error: e.message }); }
   return updateState;
 });
-ipcMain.handle("update:install", async () => {
+// Atualização pronta com a janela escondida na bandeja, minimizada ou sem foco: notificação do Windows (uma
+// vez por versão). Com a janela à vista e focada, o aviso da interface basta. Nada reinicia sozinho: o clique
+// segue o mesmo caminho do botão "Reiniciar" da interface e, transmitindo, só abre a janela.
+let updateNotice = null;   // referência guardada: sem ela o clique na notificação pode se perder
+function notifyUpdateReady(version) {
+  if (readSettings().updateNotified === version) return;
+  const hidden = !win || !win.isVisible() || win.isMinimized();
+  if (!hidden && win.isFocused()) { console.log(`aviso de atualização: janela à vista e focada, só o aviso da interface (${version})`); return; }
+  writeSettings({ ...readSettings(), updateNotified: version });
+  const live = trayState.live;
+  const title = `${NAME} ${version} pronta`;
+  const body = live
+    ? "Você está transmitindo: nada reinicia sozinho. Quando terminar, clique em \"Reiniciar e atualizar\" no menu da bandeja ou no app."
+    : "Clique para reiniciar e atualizar.";
+  console.log(`aviso de atualização na bandeja: ${version} (${hidden ? "janela escondida/minimizada" : "janela sem foco"}${live ? ", transmitindo: só avisa" : ""})`);
+  try {
+    if (Notification.isSupported()) {
+      const n = new Notification({ title, body });
+      n.on("click", onUpdateNoticeClick);
+      n.on("show", () => console.log("aviso de atualização: notificação exibida"));
+      n.on("failed", (_e, err) => console.warn("aviso de atualização: notificação falhou", err));
+      n.on("close", () => { if (updateNotice === n) updateNotice = null; });
+      updateNotice = n;
+      n.show();
+    } else if (tray) tray.displayBalloon({ title, content: body, iconType: "info" });
+  } catch (e) { console.warn("aviso de atualização falhou", e.message); }
+  // Teste: simula o clique na notificação
+  if (process.env.TRANSMITADA_UPDATE_AUTOCLICK) setTimeout(() => { console.log("aviso de atualização: clique simulado"); onUpdateNoticeClick(); }, 3000);
+}
+function onUpdateNoticeClick() {
+  if (trayState.live) { console.log("aviso de atualização: transmitindo, só abre a janela"); showWindow(); return; }
+  requestUpdateInstall();
+}
+// Bandeja/notificação → o mesmo caminho do botão da interface (session.ts → installUpdate: pede confirmação se
+// estiver transmitindo ou hospedando e encerra a transmissão antes). Sem a interface, instala direto.
+function requestUpdateInstall() {
+  if (updateState.state !== "ready") return;
+  showWindow();
+  if (win && !win.webContents.isLoading() && !win.webContents.isCrashed()) win.webContents.send("update:install-request");
+  else if (!trayState.live) installUpdate();
+}
+ipcMain.handle("update:install", () => installUpdate());
+async function installUpdate() {
   if (updateState.state !== "ready") return false;
   // Desliga o servidor e as capturas antes, para o "before-quit" não segurar o fechamento
   await stopHosting(true);
   stopAllCaptures();
+  if (!app.isPackaged) { console.log(`[update] teste (app não empacotado): instalação de ${updateState.version} simulada, nada foi instalado`); return true; }
   // O instalador com assistente, em modo silencioso, instala mas nem sempre reabre o app.
   // Um "relançador" invisível espera o app fechar e o instalador terminar, e então abre o Transmitada
   // (se ele já tiver sido aberto, o bloqueio de instância única evita duas janelas).
@@ -600,7 +660,7 @@ ipcMain.handle("update:install", async () => {
   quitting = true;   // a janela não pode ir para a bandeja no meio da instalação
   setImmediate(() => autoUpdater.quitAndInstall(true, true));   // instala em silêncio
   return true;
-});
+}
 // Depuração: print da janela sob demanda (só com TRANSMITADA_SHOT)
 ipcMain.handle("debug:shot", async (_e, name) => {
   if (!process.env.TRANSMITADA_SHOT || !win) return false;
