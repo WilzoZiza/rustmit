@@ -75,5 +75,13 @@ Modos: `host`, `viewer`, `restart` (parar/iniciar/trocar codec), `alter` (altera
 - O CLI do shadcn importa `cn` de `"cn"` e ícones de `lucide-react`: o `vite.config.ts` aponta esses imports para
   `lib/utils.ts` e para a ponte `lib/lucide-phosphor.tsx` (ícones Phosphor).
 - Atualização: o instalador assistido não reabre o app no modo silencioso; um "relançador" no `main.js` faz isso.
+- Cantos "Cortado": `.chamfer` (corte grande, segue a intensidade) só em painéis/janelas; botões, etiquetas e linhas
+  usam `.chamfer-sm` (corte limitado a 6px); `Kbd` e textos miúdos sem corte (senão a tecla some).
+- Temas: não há mais ajuste "por cima" de tema pronto. Qualquer ajuste vai para o Personalizado (`editTheme` em
+  `core/settings.ts`); `migrateTheme` converte configurações antigas (`accent`/`corners`/`radius` soltos e o tema
+  "Claro", removido a pedido do usuário: não recriar).
+- Reconexão: só uma conexão que chegou a entrar pode disparar "close"/`reconnectLoop` (antes, cada tentativa que
+  esgotava o tempo abria outro ciclo e o nome aparecia repetido). O servidor troca conexões repetidas da mesma
+  instância (`cid`) ou, em versões antigas, do mesmo apelido + IP.
 - Servidor: faixas por espaço (`v0`..`v3`, `audio`); consumo incremental com compatibilidade para versões antigas.
 

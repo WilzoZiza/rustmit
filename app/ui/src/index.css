@@ -111,8 +111,14 @@
 /* ---------- cantos: arredondado / discreto / cortado ---------- */
 /* No estilo "cortado", tudo que tem a classe .chamfer ganha o corte diagonal do estilo HUD */
 [data-corners="cut"] { --radius: 0px !important; }
+/* O corte grande (e a intensidade) vale para painéis e janelas; botões, etiquetas e listas ganham um corte pequeno
+   e fixo, e teclas/textos miúdos não são cortados, para nada ficar escondido. */
 [data-corners="cut"] .chamfer {
   clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, var(--cut) 100%, 0 calc(100% - var(--cut)));
+}
+[data-corners="cut"] .chamfer-sm {
+  --c: min(var(--cut), 6px);
+  clip-path: polygon(0 0, calc(100% - var(--c)) 0, 100% var(--c), 100% 100%, var(--c) 100%, 0 calc(100% - var(--c)));
 }
 [data-corners="cut"] .avatar { clip-path: polygon(25% 0, 100% 0, 100% 75%, 75% 100%, 0 100%, 0 25%); border-radius: 0 !important; }
 

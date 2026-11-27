@@ -13,7 +13,7 @@ export function IconBtn({ icon: I, label, active, onClick, className, size = 18,
     <Tooltip>
       <TooltipTrigger asChild>
         <button type="button" aria-label={label} disabled={disabled} onClick={onClick}
-          className={cn("chamfer inline-grid size-9 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40",
+          className={cn("chamfer-sm inline-grid size-9 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40",
             active && "bg-primary/20 text-foreground ring-1 ring-primary/60", className)}>
           <I size={size} weight={active ? "fill" : "regular"} />
         </button>
@@ -34,7 +34,7 @@ export function Avatar({ nick, size = 26, className }: { nick: string; size?: nu
 
 export function LiveBadge({ className, small }: { className?: string; small?: boolean }) {
   return (
-    <span className={cn("chamfer inline-flex shrink-0 items-center gap-1 rounded-sm bg-destructive font-extrabold tracking-wide text-white shadow-[0_0_10px_color-mix(in_srgb,var(--destructive)_55%,transparent)]",
+    <span className={cn("chamfer-sm inline-flex shrink-0 items-center gap-1 rounded-sm bg-destructive font-extrabold tracking-wide text-white shadow-[0_0_10px_color-mix(in_srgb,var(--destructive)_55%,transparent)]",
       small ? "px-1.5 py-px text-[9px]" : "px-2 py-0.5 text-[10px]", className)}>
       <RecordIcon weight="fill" size={small ? 8 : 10} /> AO VIVO
     </span>

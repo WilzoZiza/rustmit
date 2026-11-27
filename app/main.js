@@ -335,7 +335,7 @@ function applyShortcut(accel) {
   if (shortcutAccel) { try { globalShortcut.unregister(shortcutAccel); } catch {} shortcutAccel = null; }
   if (!accel) return { ok: true };
   let ok = false;
-  try { ok = globalShortcut.register(accel, () => win?.webContents.send("shortcut:fired")); } catch (e) { console.warn("atalho inválido", accel, e.message); }
+  try { ok = globalShortcut.register(accel, () => { console.log("atalho global apertado:", accel); win?.webContents.send("shortcut:fired"); }); } catch (e) { console.warn("atalho inválido", accel, e.message); }
   if (ok) shortcutAccel = accel;
   console.log("atalho global", accel, ok ? "registrado" : "NÃO registrado (em uso por outro programa?)");
   return { ok };

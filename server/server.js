@@ -136,16 +136,32 @@ function leaveWatch(client) {
   pushPresence();
 }
 
+// Uma mesma instância do app conectada mais de uma vez (reconexões em paralelo das versões até 1.1.0)
+// aparecia repetida na lista de online. A conexão nova substitui as antigas: pelo id da instância (1.1.1+)
+// ou, nas versões antigas, pelo mesmo apelido vindo do mesmo IP sem estar transmitindo nem assistindo.
+function dropDuplicates(c) {
+  for (const o of clients.values()) {
+    if (o === c || !o.authed) continue;
+    const same = c.cid ? o.cid === c.cid
+      : !o.cid && o.nick === c.nick && o.ip === c.ip && !o.liveId && !o.watching;
+    if (!same) continue;
+    log(`conexão repetida de ${o.nick} substituída`);
+    o.authed = false;   // sai da lista na hora, sem esperar o fechamento
+    try { o.ws.close(4000, "substituida"); } catch {}
+  }
+}
+
 // ---------------------------------------------------------------- métodos
 const methods = {
-  async login(c, { nick, proof, version }) {
+  async login(c, { nick, proof, version, cid }) {
     const expected = crypto.createHmac("sha256", cfg.password).update(c.nonce).digest();
     const got = Buffer.from(String(proof || ""), "hex");
     if (got.length !== expected.length || !crypto.timingSafeEqual(got, expected)) throw new Error("Senha incorreta");
     nick = String(nick || "").trim().slice(0, 24);
     if (!nick) throw new Error("Escolha um apelido");
-    c.nick = nick; c.authed = true;
+    c.nick = nick; c.authed = true; c.cid = cid ? String(cid).slice(0, 40) : null;
     log(`entrou: ${nick} (v${version || "?"})`);
+    dropDuplicates(c);
     setTimeout(pushPresence, 0);
     return { id: c.id, lives: livesList(), users: usersList(), rtpCapabilities: null };
   },
@@ -282,7 +298,7 @@ async function startServer(options = {}) {
   const wss = new WebSocketServer({ server, maxPayload: 1_000_000 });
 
   wss.on("connection", (ws, req) => {
-    const c = { id: crypto.randomBytes(6).toString("hex"), nick: "", ws, authed: false,
+    const c = { id: crypto.randomBytes(6).toString("hex"), nick: "", ws, authed: false, ip: req.socket.remoteAddress || "", cid: null,
                 nonce: crypto.randomBytes(16).toString("hex"), transports: new Map() };
     clients.set(ws, c);
     notify(ws, "challenge", { nonce: c.nonce });

@@ -1,7 +1,7 @@
 import * as React from "react";
 import { Palette, Image as ImageIcon, TextAa, ShareNetwork, X, ArrowCounterClockwise, Copy, DownloadSimple, Trash } from "@phosphor-icons/react";
 import { useApp, set } from "@/core/store";
-import { saveSettings, S } from "@/core/settings";
+import { saveSettings, S, editTheme } from "@/core/settings";
 import { THEMES, DEFAULT_LOOK, COLOR_FIELDS, CORNERS, FONTS, currentTheme, applyAppearance } from "@/core/theme";
 import { T, toast } from "@/core/util";
 import { Button } from "@/components/ui/button";
@@ -15,13 +15,7 @@ import { Section, Row } from "./SettingsDialog";
 
 const hex6 = (v: string) => (/^#[0-9a-f]{6}/i.test(v) ? v.slice(0, 7).toLowerCase() : v);
 
-let saveT: any;
-function edit(patch: any) {
-  const custom = { ...currentTheme(), ...(S().theme === "custom" ? S().custom : {}), ...patch };
-  useApp.setState(s => ({ settings: { ...s.settings, theme: "custom", custom } }));
-  applyAppearance();
-  clearTimeout(saveT); saveT = setTimeout(() => saveSettings({ theme: "custom", custom }), 300);
-}
+const edit = editTheme;
 
 // Editor lateral: o app fica visível ao lado, então tudo muda ao vivo enquanto você mexe
 export function ThemeEditor() {
@@ -102,7 +96,7 @@ export function ThemeEditor() {
       <div className="flex items-center gap-2 border-t px-5 py-3">
         <Button variant="ghost" onClick={() => edit({ ...THEMES.neon, ...DEFAULT_LOOK, name: "Personalizado" })}><ArrowCounterClockwise /> Restaurar padrão (Neon)</Button>
         <div className="flex-1" />
-        <Button className="chamfer" onClick={() => set({ themeEditorOpen: false })}>Pronto</Button>
+        <Button className="chamfer-sm" onClick={() => set({ themeEditorOpen: false })}>Pronto</Button>
       </div>
     </div>
   );
@@ -117,7 +111,7 @@ function ColorField({ k, label, value }: { k: string; label: string; value: stri
       onValueChange={v => { if (open && hex6(v) !== value) edit({ [k]: hex6(v) }); }}>
       <ColorPickerTrigger asChild>
         <button className="flex items-center gap-2.5 rounded-md px-1 py-1 text-left text-xs hover:bg-accent/60">
-          <span className="chamfer size-7 shrink-0 rounded-md border" style={{ background: value }} />
+          <span className="chamfer-sm size-7 shrink-0 rounded-md border" style={{ background: value }} />
           <span className="flex-1">{label}</span>
           <code className="text-[11px] text-muted-foreground">{value}</code>
         </button>

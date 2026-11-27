@@ -29,7 +29,7 @@ export function Login() {
       <form onSubmit={(e) => { e.preventDefault(); doLogin(server, pass, nick, remember); }}
         className="chamfer glass flex w-[400px] flex-col gap-4 rounded-xl border p-7 shadow-2xl">
         <div className="flex items-center gap-3">
-          <img src="logo.png" className="chamfer size-11 rounded-lg shadow-[0_0_18px_color-mix(in_srgb,var(--primary)_60%,transparent)]" />
+          <img src="logo.png" className="chamfer-sm size-11 rounded-lg shadow-[0_0_18px_color-mix(in_srgb,var(--primary)_60%,transparent)]" />
           <div>
             <div className="text-xl font-bold leading-tight">Transmitada</div>
             <div className="text-xs text-muted-foreground">Entre no servidor do seu grupo</div>
@@ -52,13 +52,13 @@ export function Login() {
           <Checkbox checked={remember} onCheckedChange={v => setRemember(!!v)} /> Lembrar e entrar automaticamente
         </label>
 
-        <Button type="submit" size="lg" className="chamfer gradient-primary glow font-semibold" disabled={!!busy}>
+        <Button type="submit" size="lg" className="chamfer-sm gradient-primary glow font-semibold" disabled={!!busy}>
           {busy === "login" ? <CircleNotch className="animate-spin" /> : <SignIn weight="bold" />} {busy === "login" ? "Entrando…" : "Entrar"}
         </Button>
         {error && <p className="text-sm text-destructive">{error}</p>}
 
         <div className="flex items-center gap-3 text-xs text-muted-foreground"><Separator className="flex-1" />ou<Separator className="flex-1" /></div>
-        <Button type="button" variant="secondary" size="lg" className="chamfer" disabled={!!busy} onClick={() => doHost(nick)}>
+        <Button type="button" variant="secondary" size="lg" className="chamfer-sm" disabled={!!busy} onClick={() => doHost(nick)}>
           {busy === "host" ? <CircleNotch className="animate-spin" /> : <HardDrives />} {busy === "host" ? "Ligando servidor… (o Windows pode pedir permissão)" : "Hospedar servidor neste PC"}
         </Button>
         <p className="text-xs leading-relaxed text-muted-foreground">

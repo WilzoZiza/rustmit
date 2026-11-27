@@ -15,7 +15,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
         error: <XCircle weight="fill" className="size-4 text-destructive" />,
         loading: <CircleNotch className="size-4 animate-spin" />,
       }}
-      toastOptions={{ classNames: { toast: "chamfer !glass !border-border !text-foreground !shadow-xl" } }}
+      toastOptions={{ classNames: { toast: "chamfer-sm !glass !border-border !text-foreground !shadow-xl" } }}
       style={
         {
           "--normal-bg": "var(--popover)",

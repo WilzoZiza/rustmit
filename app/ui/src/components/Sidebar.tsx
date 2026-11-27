@@ -18,26 +18,26 @@ export function Sidebar() {
   return (
     <aside className="glass-side flex h-full min-h-0 flex-col border-r px-3 pt-3.5">
       <div className="mb-3 flex items-center gap-2.5 px-1">
-        <img src="logo.png" className="chamfer size-8 rounded-lg shadow-[0_0_14px_color-mix(in_srgb,var(--primary)_55%,transparent)]" />
+        <img src="logo.png" className="chamfer-sm size-8 rounded-lg shadow-[0_0_14px_color-mix(in_srgb,var(--primary)_55%,transparent)]" />
         <span className="text-[17px] font-bold">Transmitada</span>
         <span className="mt-1 text-[11px] text-muted-foreground">v{appInfo.version}</span>
       </div>
 
       {(update.state === "downloading" || update.state === "ready" || update.state === "installing") && (
-        <div className="chamfer glass mb-3 flex items-center gap-2 rounded-lg border border-primary/60 px-3 py-2 text-xs">
+        <div className="chamfer-sm glass mb-3 flex items-center gap-2 rounded-lg border border-primary/60 px-3 py-2 text-xs">
           {update.state === "ready" ? <ArrowCircleUp size={18} weight="fill" className="text-primary" /> : <CircleNotch size={16} className="animate-spin" />}
           <span className="flex-1">{update.state === "ready" ? `Versão ${update.version} pronta` : update.state === "installing" ? "Instalando… o app reabre sozinho" : `Baixando ${update.version || ""}… ${update.percent || 0}%`}</span>
-          {update.state === "ready" && <Button size="sm" className="chamfer h-7 px-2" onClick={installUpdate}>Reiniciar</Button>}
+          {update.state === "ready" && <Button size="sm" className="chamfer-sm h-7 px-2" onClick={installUpdate}>Reiniciar</Button>}
         </div>
       )}
 
-      <Button size="lg" className="chamfer gradient-primary glow w-full font-semibold" onClick={() => (live ? set({ panel: "live" }) : openPicker())}>
+      <Button size="lg" className="chamfer-sm gradient-primary glow w-full font-semibold" onClick={() => (live ? set({ panel: "live" }) : openPicker())}>
         <Broadcast weight="bold" /> {live ? "Sua transmissão" : "Transmitir minha tela"}
       </Button>
 
       {live && (
         <button onClick={() => set({ panel: "live" })}
-          className={cn("chamfer mt-2 flex items-center gap-2.5 rounded-lg border p-2 text-left transition-colors hover:bg-accent", panel === "live" && "bg-accent")}>
+          className={cn("chamfer-sm mt-2 flex items-center gap-2.5 rounded-lg border p-2 text-left transition-colors hover:bg-accent", panel === "live" && "bg-accent")}>
           <LiveBadge />
           <div className="min-w-0"><div className="font-semibold">Você está ao vivo</div>
             <div className="text-xs text-muted-foreground">{mine ? mine.viewers : live.viewers.length} assistindo · {live.sources.length} {live.sources.length > 1 ? "telas" : "tela"}</div></div>
@@ -60,7 +60,7 @@ export function Sidebar() {
               {!host.firewall && "Firewall do Windows sem regra: se ele perguntar, clique em Permitir."}
             </p>
           )}
-          <Button size="sm" variant="secondary" className="chamfer" onClick={copyInvite}><Copy /> Copiar convite</Button>
+          <Button size="sm" variant="secondary" className="chamfer-sm" onClick={copyInvite}><Copy /> Copiar convite</Button>
         </div>
       )}
 
@@ -70,7 +70,7 @@ export function Sidebar() {
         <div className="flex flex-col gap-1.5">
           {others.map(l => (
             <button key={l.id} onClick={() => watchLive(l)}
-              className={cn("chamfer flex items-center gap-2.5 rounded-lg border border-transparent p-2 text-left transition-colors hover:border-border hover:bg-card/70",
+              className={cn("chamfer-sm flex items-center gap-2.5 rounded-lg border border-transparent p-2 text-left transition-colors hover:border-border hover:bg-card/70",
                 watch?.liveId === l.id && "border-border bg-card/80")}>
               <LiveBadge />
               <div className="min-w-0 flex-1">

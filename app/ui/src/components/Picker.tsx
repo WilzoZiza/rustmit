@@ -33,7 +33,7 @@ export function Picker() {
           <DialogDescription>{t.sub}</DialogDescription>
         </DialogHeader>
         <div className="flex items-center gap-2 px-6 pb-4">
-          <ToggleGroup type="single" variant="outline" value={p.tab} onValueChange={(v) => v && setPicker({ tab: v as any })} className="chamfer">
+          <ToggleGroup type="single" variant="outline" value={p.tab} onValueChange={(v) => v && setPicker({ tab: v as any })} className="chamfer-sm">
             <ToggleGroupItem value="screen" className="gap-1.5 px-4"><Monitor weight={p.tab === "screen" ? "fill" : "regular"} /> Telas</ToggleGroupItem>
             <ToggleGroupItem value="window" className="gap-1.5 px-4"><AppWindow weight={p.tab === "window" ? "fill" : "regular"} /> Janelas</ToggleGroupItem>
           </ToggleGroup>
@@ -68,8 +68,8 @@ export function Picker() {
           {p.mode !== "add" && <AudioPicker />}
           <div className="flex-1" />
           {p.mode !== "add" && <QualityPopover />}
-          <Button variant="secondary" className="chamfer" onClick={closePicker}>Cancelar</Button>
-          <Button className="chamfer gradient-primary glow" disabled={!p.sel} onClick={() => share()}><t.icon weight="bold" /> {t.go}</Button>
+          <Button variant="secondary" className="chamfer-sm" onClick={closePicker}>Cancelar</Button>
+          <Button className="chamfer-sm gradient-primary glow" disabled={!p.sel} onClick={() => share()}><t.icon weight="bold" /> {t.go}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

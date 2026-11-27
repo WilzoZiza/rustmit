@@ -6,7 +6,9 @@ type Handler = (d: any) => void;
 
 export const conn = {
   ws: null as WebSocket | null, seq: 0, reqs: new Map<number, { res: Handler; rej: Handler }>(), handlers: {} as Record<string, Handler[]>,
-  url: "", pass: "", nick: "", wanted: false, me: null as any,
+  url: "", pass: "", nick: "", wanted: false, me: null as any, looping: false,
+  // id desta instância do app: o servidor troca uma conexão antiga da mesma instância pela nova
+  cid: Math.random().toString(36).slice(2) + Date.now().toString(36),
   on(n: string, f: Handler) { (this.handlers[n] ||= []).push(f); },
   emit(n: string, d?: any) { (this.handlers[n] || []).forEach(f => { try { f(d); } catch (e) { console.error(e); } }); },
   isOpen() { return !!this.ws && this.ws.readyState === 1; },
@@ -31,7 +33,7 @@ export const conn = {
       let ws: WebSocket;
       try { ws = new WebSocket(this.url); } catch { return reject(new Error("Endereço inválido")); }
       this.ws = ws;
-      let done = false;
+      let done = false, authed = false;
       const fail = (msg: string) => { if (!done) { done = true; reject(new Error(msg)); } };
       const timer = setTimeout(() => { fail("Não foi possível conectar ao servidor"); try { ws.close(); } catch {} }, 8000);
       ws.onmessage = async (ev) => {
@@ -42,8 +44,9 @@ export const conn = {
             const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(this.pass), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
             const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(m.data.nonce)));
             const proof = [...sig].map(b => b.toString(16).padStart(2, "0")).join("");
-            const r = await this.req("login", { nick: this.nick, proof, version: get().appInfo.version });
-            clearTimeout(timer); done = true; this.me = r; this.wanted = true;
+            const r = await this.req("login", { nick: this.nick, proof, version: get().appInfo.version, cid: this.cid });
+            if (done) { try { ws.close(); } catch {} return; }   // já desistiu desta tentativa (tempo esgotado)
+            clearTimeout(timer); done = true; authed = true; this.me = r; this.wanted = true;
             resolve(r);
             this.emit("open", r);
           } catch (e: any) { clearTimeout(timer); fail(e.message); try { ws.close(); } catch {} }
@@ -57,19 +60,25 @@ export const conn = {
         for (const r of this.reqs.values()) r.rej(new Error("Conexão perdida"));
         this.reqs.clear();
         if (!done) return fail("Não foi possível conectar ao servidor");
-        if (this.ws === ws) this.emit("close");
+        // Só avisa queda de uma conexão que chegou a entrar. Antes, uma tentativa que esgotava o tempo também
+        // avisava e abria outro ciclo de reconexão em paralelo: cada um deixava uma conexão viva (nome repetido).
+        if (authed && this.ws === ws) this.emit("close");
       };
     });
   },
   async reconnectLoop() {
-    let wait = 1000;
-    while (this.wanted) {
-      await sleep(wait);
-      if (!this.wanted) return;
-      try { await this._connect(); this.emit("reconnected"); return; }
-      catch (e: any) { if (/senha/i.test(e.message)) { this.wanted = false; this.emit("kicked", e.message); return; } }
-      wait = Math.min(wait * 1.6, 8000);
-    }
+    if (this.looping) return;   // um ciclo de reconexão por vez
+    this.looping = true;
+    try {
+      let wait = 1000;
+      while (this.wanted) {
+        await sleep(wait);
+        if (!this.wanted) return;
+        try { await this._connect(); this.emit("reconnected"); return; }
+        catch (e: any) { if (/senha/i.test(e.message)) { this.wanted = false; this.emit("kicked", e.message); return; } }
+        wait = Math.min(wait * 1.6, 8000);
+      }
+    } finally { this.looping = false; }
   },
   close() { this.wanted = false; try { this.ws?.close(); } catch {} },
 };

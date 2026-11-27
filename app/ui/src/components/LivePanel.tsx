@@ -26,7 +26,7 @@ export function LivePanel() {
             <div key={s.slot} className="chamfer relative min-h-0 overflow-hidden rounded-lg border bg-black">
               <StreamVideo stream={s.stream} />
               {n > 1 && (
-                <div className="chamfer glass absolute bottom-2 left-2 flex max-w-[calc(100%-16px)] items-center gap-1 rounded-md border py-0.5 pr-0.5 pl-2.5 text-xs">
+                <div className="chamfer-sm glass absolute bottom-2 left-2 flex max-w-[calc(100%-16px)] items-center gap-1 rounded-md border py-0.5 pr-0.5 pl-2.5 text-xs">
                   <span className="truncate">{s.name}{s.main ? " (principal)" : ""}</span>
                   {!s.main && <IconBtn icon={X} label="Tirar da transmissão" size={14} className="size-6" onClick={() => removeSource(s.slot)} />}
                 </div>
@@ -35,7 +35,7 @@ export function LivePanel() {
           ))}
         </div>
         {stats && live.stats && (
-          <pre className="chamfer glass pointer-events-none absolute top-5 left-5 m-0 rounded-md border px-3 py-2 font-mono text-[12px] leading-relaxed">{live.stats}</pre>
+          <pre className="chamfer-sm glass pointer-events-none absolute top-5 left-5 m-0 rounded-md border px-3 py-2 font-mono text-[12px] leading-relaxed">{live.stats}</pre>
         )}
       </div>
 
@@ -49,9 +49,9 @@ export function LivePanel() {
           </div>
         </div>
         <IconBtn icon={ChartLineUp} label="Estatísticas" active={stats} onClick={() => setStats(!stats)} />
-        <Button variant="secondary" className="chamfer" disabled={n >= MAX_SOURCES} onClick={() => openPicker({ mode: "add" })}><Plus weight="bold" /> Adicionar tela</Button>
-        <Button variant="secondary" className="chamfer" onClick={() => openPicker()}><SlidersHorizontal /> Alterar transmissão</Button>
-        <Button variant="destructive" className="chamfer" onClick={stopLive}><StopCircle weight="fill" /> Encerrar</Button>
+        <Button variant="secondary" className="chamfer-sm" disabled={n >= MAX_SOURCES} onClick={() => openPicker({ mode: "add" })}><Plus weight="bold" /> Adicionar tela</Button>
+        <Button variant="secondary" className="chamfer-sm" onClick={() => openPicker()}><SlidersHorizontal /> Alterar transmissão</Button>
+        <Button variant="destructive" className="chamfer-sm" onClick={stopLive}><StopCircle weight="fill" /> Encerrar</Button>
       </div>
       <Mixer />
     </div>

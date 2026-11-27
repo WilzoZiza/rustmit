@@ -18,7 +18,6 @@ export const THEMES: Record<string, any> = {
   amoled:    { name: "AMOLED",     bg: "#000000", bg2: "#050505", panel: "#0c0c0c", panel2: "#161616", panel3: "#222222", line: "#1f1f1f", text: "#f2f2f2", muted: "#8a8a8a", go: "#b154d6", accent: "#8099fd", ...BASE },
   ameixa:    { name: "Ameixa",     bg: "#151019", bg2: "#1b1420", panel: "#221a29", panel2: "#2e2337", panel3: "#3a2d46", line: "#3a2d46", text: "#efe7f5", muted: "#a596b3", go: "#c0569b", accent: "#a78bfa", ...BASE },
   edgerunner:{ name: "Edgerunner", bg: "#07050d", bg2: "#0d0918", panel: "#120c20", panel2: "#1a1230", panel3: "#261a44", line: "#2a2347", text: "#e9f6ff", muted: "#8fa6c0", go: "#f7e43a", accent: "#5fe3f0", bad: "#ff2a6d", warn: "#f7e43a", ok: "#5fe3f0" },
-  claro:     { name: "Claro",      bg: "#eef0f3", bg2: "#e3e6ea", panel: "#ffffff", panel2: "#f1f2f4", panel3: "#dfe2e6", line: "#d5d8dd", text: "#1d1f24", muted: "#5d6370", go: "#b154d6", accent: "#5865f2", bad: "#e5484d", warn: "#c98a00", ok: "#1f9d6b" },
 };
 export const DEFAULT_LOOK = { corners: "round", radius: 1, scale: 1, font: "Segoe UI", bgImage: null as string | null, bgDim: 0.45, panelAlpha: 0.72, blur: 14 };
 export const FONTS = ["Segoe UI", "Segoe UI Variable Display", "Bahnschrift", "Trebuchet MS", "Verdana", "Tahoma", "Georgia", "Consolas", "Cascadia Code", "Comic Sans MS"];
@@ -31,14 +30,25 @@ export function shade(hex: string, amt: number) {
 }
 export const isLight = (hex: string) => { const n = parseInt(hex.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) > 150; };
 
-// Tema efetivo: um pronto (com a cor de destaque/cantos escolhidos por cima) ou o personalizado
+// Tema efetivo: um pronto (sem ajustes) ou o personalizado. Qualquer ajuste num tema pronto vira o personalizado.
 export function currentTheme(s = get().settings) {
   if (s.theme === "custom" && s.custom) return { ...THEMES.neon, ...DEFAULT_LOOK, ...s.custom };
-  const t = { ...(THEMES[s.theme] || THEMES.neon), ...DEFAULT_LOOK };
-  if (s.accent) t.go = s.accent;
-  if (s.corners) t.corners = s.corners;
-  if (typeof s.radius === "number") t.radius = s.radius;
-  return t;
+  return { ...(THEMES[s.theme] || THEMES.neon), ...DEFAULT_LOOK };
+}
+
+// Configurações antigas: tema "Claro" (removido) e ajustes de cor/cantos salvos por cima de um tema pronto
+export function migrateTheme(s: any) {
+  if (s.theme && s.theme !== "custom" && !THEMES[s.theme]) s.theme = "neon";
+  const extra = s.accent || s.corners || typeof s.radius === "number";
+  if (extra && s.theme !== "custom") {
+    const t = { ...(THEMES[s.theme] || THEMES.neon), ...DEFAULT_LOOK };
+    if (s.accent) t.go = s.accent;
+    if (s.corners) t.corners = s.corners;
+    if (typeof s.radius === "number") t.radius = s.radius;
+    s.custom = { ...t, name: "Personalizado" }; s.theme = "custom";
+  }
+  delete s.accent; delete s.corners; delete s.radius;
+  return s;
 }
 
 export function applyAppearance(s = get().settings) {

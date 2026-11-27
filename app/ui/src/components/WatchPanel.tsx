@@ -67,7 +67,7 @@ export function WatchPanel() {
         mini ? "h-full w-[190px] shrink-0 cursor-pointer rounded-lg border outline-2 outline-transparent hover:outline-primary" : "size-full rounded-md")}>
       <StreamVideo stream={t.stream} videoRef={setVideo(t.slot)} className={cn(!t.on && "brightness-50 grayscale")} />
       {multi && (
-        <div className={cn("chamfer glass absolute top-2 left-2 flex max-w-[calc(100%-16px)] items-center gap-0.5 rounded-md border py-0.5 pr-0.5 pl-2.5 text-xs transition-opacity",
+        <div className={cn("chamfer-sm glass absolute top-2 left-2 flex max-w-[calc(100%-16px)] items-center gap-0.5 rounded-md border py-0.5 pr-0.5 pl-2.5 text-xs transition-opacity",
           mini ? "top-auto bottom-1.5 left-1.5 opacity-100" : "opacity-0 group-hover:opacity-100")}>
           <span className="mr-1 truncate">{t.label}</span>
           {!mini && <IconBtn icon={ArrowsOutSimple} label="Ampliar esta tela (duplo clique)" size={14} className="size-6" onClick={(e) => { e.stopPropagation(); toggleSolo(t.slot); }} />}
@@ -94,18 +94,18 @@ export function WatchPanel() {
         )}
 
         {statsOpen && watch.stats && (
-          <pre className="chamfer glass pointer-events-none absolute top-3 left-3 m-0 rounded-md border px-3 py-2 font-mono text-[12px] leading-relaxed">{watch.stats}</pre>
+          <pre className="chamfer-sm glass pointer-events-none absolute top-3 left-3 m-0 rounded-md border px-3 py-2 font-mono text-[12px] leading-relaxed">{watch.stats}</pre>
         )}
         {watch.overlay && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/70 p-6 text-center">
             {watch.overlay.spinner && <div className="spinner" />}
             <div>{watch.overlay.text}</div>
-            {watch.overlay.back && <Button variant="secondary" className="chamfer" onClick={leaveToHome}>Voltar</Button>}
+            {watch.overlay.back && <Button variant="secondary" className="chamfer-sm" onClick={leaveToHome}>Voltar</Button>}
           </div>
         )}
         <MediaPlayerVolumeIndicator />
 
-        <MediaPlayerControls className={cn("chamfer glass absolute inset-x-3 bottom-3 flex items-center gap-1.5 rounded-xl border px-3 py-2", strip.length > 0 && "bottom-[130px]")}>
+        <MediaPlayerControls className={cn("chamfer-sm glass absolute inset-x-3 bottom-3 flex items-center gap-1.5 rounded-xl border px-3 py-2", strip.length > 0 && "bottom-[130px]")}>
           <MediaPlayerVolume expandable />
           <div className="ml-2 flex min-w-0 flex-1 items-center gap-2">
             <LiveBadge />
@@ -116,7 +116,7 @@ export function WatchPanel() {
           <IconBtn icon={PictureInPicture} label="Janela flutuante: fica por cima dos outros programas (P)" onClick={pip} />
           <IconBtn icon={FilmSlate} label="Modo teatro (T)" active={theater} onClick={() => set({ theater: !theater, roomOpen: !theater ? true : roomOpen })} />
           <MediaPlayerFullscreen />
-          <Button variant="secondary" size="sm" className="chamfer ml-1" onClick={leaveToHome}><SignOut /> Sair</Button>
+          <Button variant="secondary" size="sm" className="chamfer-sm ml-1" onClick={leaveToHome}><SignOut /> Sair</Button>
         </MediaPlayerControls>
       </MediaPlayer>
 
@@ -137,7 +137,7 @@ function RoomPanel() {
   return (
     <aside className="glass-side flex w-[240px] shrink-0 flex-col border-l p-3">
       <div className="flex items-center gap-2"><UsersThree size={18} /><b className="flex-1">Na sala</b>
-        <span className="chamfer rounded-full border px-2 text-xs text-muted-foreground">{room.viewers.length + 1}</span>
+        <span className="chamfer-sm rounded-full border px-2 text-xs text-muted-foreground">{room.viewers.length + 1}</span>
         <IconBtn icon={X} label="Esconder (U)" size={14} className="size-7" onClick={() => set({ roomOpen: false })} /></div>
       <SectionTitle>Transmitindo</SectionTitle>
       {person(room.owner?.nick || "?", <LiveBadge small />)}

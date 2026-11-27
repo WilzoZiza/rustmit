@@ -1,6 +1,7 @@
 // Configurações salvas em %APPDATA%\Transmitada\settings.json (via processo principal)
 import { T } from "./util";
 import { get, set } from "./store";
+import { THEMES, migrateTheme, currentTheme, applyAppearance } from "./theme";
 
 export const DEFAULT_Q = { res: 0, fps: 60, codec: "video/H264", hint: "motion", br: 12, ab: 192 };
 
@@ -16,9 +17,13 @@ export function withDefaults(s: any) {
 }
 
 export async function loadSettings() {
-  const s = withDefaults(await T.getSettings());
+  const disk = await T.getSettings() || {};
+  const old = ["accent", "corners", "radius"].some(k => disk[k] != null) || (disk.theme && disk.theme !== "custom" && !THEMES[disk.theme]);
+  const s = withDefaults(migrateTheme(disk));
   set({ settings: s });
-  return s;
+  // grava a migração no disco (null apaga os ajustes antigos que ficavam por cima do tema pronto)
+  if (old) await saveSettings({ theme: s.theme, custom: s.custom, accent: null, corners: null, radius: null });
+  return get().settings;
 }
 
 // Salva só o que mudou e atualiza o estado na hora (a tela reage sem esperar o disco)
@@ -29,3 +34,19 @@ export async function saveSettings(patch: any) {
   return s;
 }
 export const S = () => get().settings;
+
+// Qualquer ajuste de aparência (cor, cantos, fundo...) vai para o tema Personalizado, que fica ativo na hora.
+// Num tema pronto, ele vira a base do Personalizado.
+let editT: any;
+export function editTheme(patch: any) {
+  const st = S();
+  const custom = { ...currentTheme(st), ...(st.theme === "custom" ? st.custom : { name: "Personalizado" }), ...patch };
+  set(x => ({ settings: { ...x.settings, theme: "custom", custom } }));
+  applyAppearance();
+  clearTimeout(editT); editT = setTimeout(() => saveSettings({ theme: "custom", custom }), 300);
+}
+export async function selectTheme(id: string) {
+  clearTimeout(editT);   // um ajuste pendente não pode voltar para o Personalizado depois da troca
+  await saveSettings({ theme: id });
+  applyAppearance();
+}

@@ -15,7 +15,7 @@ export function Home() {
         <div className="flex flex-col items-center gap-3 py-24 text-center text-muted-foreground">
           <Television size={64} weight="duotone" className="text-primary" />
           <p className="text-shadow-soft">Ninguém está transmitindo agora.</p>
-          <Button className="chamfer gradient-primary glow" onClick={() => openPicker()}><Broadcast weight="bold" /> Transmitir minha tela</Button>
+          <Button className="chamfer-sm gradient-primary glow" onClick={() => openPicker()}><Broadcast weight="bold" /> Transmitir minha tela</Button>
         </div>
       ) : (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(270px,1fr))] gap-4">
@@ -31,11 +31,11 @@ export function Home() {
                 <LiveBadge />
               </div>
               <div className="flex flex-wrap gap-1.5 text-xs text-muted-foreground">
-                <span className="chamfer flex items-center gap-1 rounded-full border px-2 py-0.5"><Eye size={12} /> {l.viewers} assistindo</span>
-                <span className="chamfer rounded-full border px-2 py-0.5">{l.width ? `${l.width}x${l.height}` : "resolução nativa"}{l.fps ? ` · ${l.fps} fps` : ""}</span>
-                {(l.sources || 1) > 1 && <span className="chamfer flex items-center gap-1 rounded-full border px-2 py-0.5"><Monitor size={12} /> {l.sources} telas</span>}
+                <span className="chamfer-sm flex items-center gap-1 rounded-full border px-2 py-0.5"><Eye size={12} /> {l.viewers} assistindo</span>
+                <span className="chamfer-sm rounded-full border px-2 py-0.5">{l.width ? `${l.width}x${l.height}` : "resolução nativa"}{l.fps ? ` · ${l.fps} fps` : ""}</span>
+                {(l.sources || 1) > 1 && <span className="chamfer-sm flex items-center gap-1 rounded-full border px-2 py-0.5"><Monitor size={12} /> {l.sources} telas</span>}
               </div>
-              <Button size="sm" className="chamfer self-start"><Play weight="fill" /> Assistir</Button>
+              <Button size="sm" className="chamfer-sm self-start"><Play weight="fill" /> Assistir</Button>
             </div>
           ))}
         </div>

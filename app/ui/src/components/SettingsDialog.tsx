@@ -1,7 +1,7 @@
 import * as React from "react";
 import { Keyboard, Palette, ArrowCircleUp, PencilSimple, Eraser, CircleNotch, CheckCircle } from "@phosphor-icons/react";
 import { useApp, set } from "@/core/store";
-import { saveSettings, S } from "@/core/settings";
+import { saveSettings, S, editTheme, selectTheme } from "@/core/settings";
 import { applyShortcutSetting, checkUpdate, installUpdate } from "@/core/session";
 import { THEMES, ACCENTS, CORNERS, currentTheme, applyAppearance } from "@/core/theme";
 import { T } from "@/core/util";
@@ -65,7 +65,7 @@ function accelFromEvent(e: React.KeyboardEvent) {
   if (!mods.length && !solo) return { error: "Use Ctrl, Alt ou Shift junto com a tecla (ou uma tecla F1–F24 sozinha)." };
   return { accel: [...mods, k].join("+") };
 }
-const Keys = ({ accel }: { accel: string }) => <KbdGroup>{accel.split("+").map((k, i) => <React.Fragment key={i}>{i > 0 && <span className="text-muted-foreground">+</span>}<Kbd className="chamfer">{k}</Kbd></React.Fragment>)}</KbdGroup>;
+const Keys = ({ accel }: { accel: string }) => <KbdGroup>{accel.split("+").map((k, i) => <React.Fragment key={i}>{i > 0 && <span className="text-muted-foreground">+</span>}<Kbd>{k}</Kbd></React.Fragment>)}</KbdGroup>;
 
 function ShortcutSection() {
   const s = useApp(st => st.settings);
@@ -74,12 +74,12 @@ function ShortcutSection() {
   const check = async () => {
     const r = await applyShortcutSetting(true);
     setMsg(!r.on ? { text: S().shortcut ? "Atalho desligado." : "Nenhuma tecla escolhida." }
-      : r.ok ? { ok: true, text: "Ativo: inicia/encerra a transmissão de qualquer lugar." } : { ok: false, text: "Outro programa já usa essa combinação. Escolha outra." });
+      : r.ok ? { ok: true, text: `Ativo: aperte ${S().shortcut} para começar ou encerrar a transmissão.` } : { ok: false, text: "Outro programa já usa essa combinação. Escolha outra." });
   };
   React.useEffect(() => { check(); }, []);
   return (
     <Section icon={Keyboard} title="Atalho global">
-      <p className="text-xs text-muted-foreground">Inicia ou encerra a transmissão de qualquer lugar, até com um jogo em tela cheia. Usa a última tela e as últimas configurações.</p>
+      <p className="text-xs text-muted-foreground">Funciona de qualquer lugar, até com um jogo em tela cheia. Se você não está ao vivo, começa uma transmissão nova (com a última tela que você usou e suas configurações); se já está ao vivo, encerra.</p>
       <Row label="Ativar atalho global"><Switch checked={!!s.shortcutOn} onCheckedChange={async v => { await saveSettings({ shortcutOn: v }); if (v && !S().shortcut) setRec(true); check(); }} /></Row>
       <div className="flex items-center gap-2">
         <button type="button" onFocus={() => { setRec(true); setPartial([]); T.setShortcut(null); }} onBlur={() => { setRec(false); check(); }}
@@ -92,7 +92,7 @@ function ShortcutSection() {
             await saveSettings({ shortcut: r.accel, shortcutOn: true });
             (e.target as HTMLElement).blur();
           }}
-          className={cn("chamfer flex h-11 flex-1 items-center justify-center rounded-lg border bg-background/60 px-3 outline-none", rec && "border-warning ring-2 ring-warning/30")}>
+          className={cn("chamfer-sm flex h-11 flex-1 items-center justify-center rounded-lg border bg-background/60 px-3 outline-none", rec && "border-warning ring-2 ring-warning/30")}>
           {rec ? (partial.length ? <Keys accel={partial.join("+") + "+…"} /> : <span className="text-sm text-muted-foreground">Aperte a combinação… (Esc cancela)</span>)
             : s.shortcut ? <Keys accel={s.shortcut} /> : <span className="text-sm text-muted-foreground">Clique aqui e aperte as teclas</span>}
         </button>
@@ -105,12 +105,7 @@ function ShortcutSection() {
 }
 
 // ---------- aparência ----------
-export function setLook(patch: any) {
-  // nos temas prontos, cor de destaque e cantos ficam salvos à parte; no personalizado, dentro dele
-  if (S().theme === "custom") saveSettings({ custom: { ...S().custom, ...patch } });
-  else saveSettings(Object.fromEntries(Object.entries(patch).map(([k, v]) => [k === "go" ? "accent" : k, v])));
-  setTimeout(() => applyAppearance(), 0);
-}
+export const setLook = editTheme;
 function AppearanceSection() {
   const s = useApp(st => st.settings);
   const t = currentTheme(s);
@@ -119,11 +114,11 @@ function AppearanceSection() {
     <Section icon={Palette} title="Aparência">
       <div className="grid grid-cols-4 gap-2">
         {all.map(([id, th]) => (
-          <button key={id} onClick={async () => { await saveSettings({ theme: id }); applyAppearance(); }}
-            className={cn("chamfer relative h-16 overflow-hidden rounded-lg border-2 text-xs font-semibold", (s.theme || "neon") === id ? "border-primary" : "border-transparent")}
+          <button key={id} onClick={() => selectTheme(id)}
+            className={cn("chamfer-sm relative h-16 overflow-hidden rounded-lg border-2 text-xs font-semibold", (s.theme || "neon") === id ? "border-primary" : "border-transparent")}
             style={{ background: th.bg, color: th.text }}>
             <span className="absolute inset-x-1.5 top-1.5 h-3.5 rounded-sm" style={{ background: th.panel }} />
-            <span className="absolute top-1.5 left-1.5 h-3.5 w-6 rounded-sm" style={{ background: id === "custom" ? th.go : (s.accent || th.go) }} />
+            <span className="absolute top-1.5 left-1.5 h-3.5 w-6 rounded-sm" style={{ background: th.go }} />
             <span className="absolute inset-x-1 bottom-1.5 truncate">{th.name}</span>
           </button>
         ))}
@@ -157,7 +152,7 @@ function AppearanceSection() {
       </Row>
       <Row label="Abrir transmissões direto no modo teatro"><Switch checked={!!s.theaterAuto} onCheckedChange={v => saveSettings({ theaterAuto: v })} /></Row>
       <Row label="Mostrar estatísticas no player por padrão"><Switch checked={!!s.statsAuto} onCheckedChange={v => saveSettings({ statsAuto: v })} /></Row>
-      <Button variant="secondary" className="chamfer self-start" onClick={() => set({ settingsOpen: false, themeEditorOpen: true })}><PencilSimple /> Editar tema: todas as cores, fundo, fonte…</Button>
+      <Button variant="secondary" className="chamfer-sm self-start" onClick={() => set({ settingsOpen: false, themeEditorOpen: true })}><PencilSimple /> Editar tema: todas as cores, fundo, fonte…</Button>
     </Section>
   );
 }
