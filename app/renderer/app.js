@@ -103,6 +103,11 @@ async function init() {
   appInfo = await T.info();
   settings = withDefaults(await T.getSettings());
   applyAppearance();
+  $("appVer").textContent = "v" + appInfo.version;
+  // Depois de uma atualização, avisa uma vez
+  const wasUpdated = settings.lastVersion ? settings.lastVersion !== appInfo.version : !!settings.nick;   // sem registro + já usava = veio de versão antiga
+  if (wasUpdated) setTimeout(() => toast(`✅ Atualizado para a versão ${appInfo.version}`, 6000), 800);
+  if (settings.lastVersion !== appInfo.version) { settings.lastVersion = appInfo.version; T.setSettings({ lastVersion: appInfo.version }); }
   $("lServer").value = settings.server || appInfo.autotestServer || "";
   $("lNick").value = settings.nick || "";
   $("lPass").value = settings.password || appInfo.autotestPassword || "";

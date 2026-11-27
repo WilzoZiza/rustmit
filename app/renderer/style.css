@@ -194,3 +194,4 @@ body.light ::-webkit-scrollbar-thumb { background: #c3c7ce; }
 .stbody { display: flex; flex-direction: column; gap: 12px; flex: 1; min-height: 0; }
 .themes .theme, body.compact .themes .theme { padding: 28px 4px 7px; min-height: 58px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 body.light .mfoot, body.light .stsec { border-color: #d5d8dd; }
+.brand .ver { font-size: 11px; font-weight: 500; color: var(--muted); align-self: flex-end; margin-bottom: 2px; }
