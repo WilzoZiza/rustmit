@@ -2044,7 +2044,6 @@ function MediaPlayerSeek(props: MediaPlayerSeekProps) {
         aria-controls={context.mediaId}
         aria-valuetext={`${currentTime} of ${duration}`}
         data-hovering={seekState.isHovering ? "" : undefined}
-        data-slider=""
         data-slot="media-player-seek"
         disabled={isDisabled}
         {...seekProps}
@@ -2060,7 +2059,8 @@ function MediaPlayerSeek(props: MediaPlayerSeekProps) {
         onPointerLeave={onPointerLeave}
         onPointerMove={onPointerMove}
       >
-        <SliderPrimitive.Control className="relative flex w-full items-center">
+        {/* Base UI trata o arraste no Control (não no Root, como no Radix): a área de clique ampliada (::before de [data-slider]) fica aqui */}
+          <SliderPrimitive.Control data-slider="" className="relative flex w-full items-center">
           <SliderPrimitive.Track className="relative h-1 w-full grow overflow-hidden rounded-full bg-primary/40">
             <div
               data-slot="media-player-seek-buffered"
@@ -2275,7 +2275,6 @@ function MediaPlayerVolume(props: MediaPlayerVolumeProps) {
         id={sliderId}
         aria-controls={context.mediaId}
         aria-valuetext={`${Math.round(effectiveVolume * 100)}% volume`}
-        data-slider=""
         data-slot="media-player-volume"
         {...volumeProps}
         min={0}
@@ -2293,7 +2292,8 @@ function MediaPlayerVolume(props: MediaPlayerVolumeProps) {
         onValueChange={onVolumeChange}
         onValueCommitted={onVolumeCommit}
       >
-        <SliderPrimitive.Control className="relative flex w-full items-center">
+        {/* Base UI trata o arraste no Control (não no Root, como no Radix): a área de clique ampliada (::before de [data-slider]) fica aqui */}
+          <SliderPrimitive.Control data-slider="" className="relative flex w-full items-center">
           <SliderPrimitive.Track className="relative h-1 w-full grow overflow-hidden rounded-full bg-zinc-500">
             <SliderPrimitive.Indicator className="absolute h-full bg-primary will-change-[width]" />
           </SliderPrimitive.Track>
