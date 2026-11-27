@@ -23,6 +23,8 @@ export async function loadSettings() {
   set({ settings: s });
   // grava a migração no disco (null apaga os ajustes antigos que ficavam por cima do tema pronto)
   if (old) await saveSettings({ theme: s.theme, custom: s.custom, accent: null, corners: null, radius: null });
+  // o modo Bapo (CGNAT/IPv6/DuckDNS) saiu do app: apaga o que sobrou dele
+  if (["mode", "duckDomain", "duckToken"].some(k => k in disk)) await saveSettings({ mode: null, duckDomain: null, duckToken: null });
   return get().settings;
 }
 

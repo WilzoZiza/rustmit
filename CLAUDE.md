@@ -50,7 +50,8 @@ App com `TRANSMITADA_AUTOTEST=<modo> TRANSMITADA_SERVER=127.0.0.1:7100 TRANSMITA
 Modos: `host`, `viewer`, `restart` (parar/iniciar/trocar codec), `alter` (alterar ao vivo), `multihost` + `multiview`
 (várias telas; `TRANSMITADA_SRC=4` no host completa 4 telas com janelas; o viewer testa as divisórias), `multilive`
 (assiste duas pessoas ao mesmo tempo: rodar dois `host` antes), `cursorview` (conta a seta no centro do vídeo recebido;
-rodar com um `host` e uma janela verde que esconde o cursor), `avatar` (rodar duas instâncias), `theater`, `picker`, `livepicker`, `settings`, `themeedit`, `home`, `fpsbench`, `hostserver`.
+rodar com um `host` e uma janela verde que esconde o cursor), `avatar` (rodar duas instâncias), `rooms` (começa na tela inicial; salas na porta do `TRANSMITADA_SERVER`, +100 ativa e
++200 desligada; testa troca de sala e novidades: usar com `TRANSMITADA_UPDATE_URL` e `TRANSMITADA_NOTES_URL`), `theater`, `picker`, `livepicker`, `settings`, `themeedit`, `home`, `fpsbench`, `hostserver`.
 - `TRANSMITADA_SHOT=<pasta>` salva prints (`T.shot("nome")` no autotest). `TRANSMITADA_ANIM=1` abre uma janela de
   animação para medir fps. `TRANSMITADA_UPDATE_URL` aponta o atualizador para um feed de teste
   (funciona até sem empacotar: cache separado `transmitada-updater-teste` e instalação só simulada);
@@ -99,13 +100,11 @@ rodar com um `host` e uma janela verde que esconde o cursor), `avatar` (rodar du
 - Divisórias entre telas (`Split` no `WatchPanel.tsx`, `react-resizable-panels` v4 via `components/ui/resizable.tsx`):
   `Panel`/`Group` com `overflow: visible` (senão a tela arrastada para reordenar fica cortada). Tamanhos em
   `settings.splits` (`g<n>` = linhas e `g<n>r<i>` = cada linha, por número de telas); duplo clique volta ao `defaultSize`.
-- Modos Will e Bapo (escolhidos na tela inicial, `settings.mode`): mudam só o jeito de hospedar. **Will** = como sempre
-  (IPv4 + UPnP). **Bapo** = internet com CGNAT: `detectNat` no `main.js` compara o IP externo do roteador (UPnP) com o
-  público (sem UPnP usa o `tracert`; 100.64.0.0/10 = CGNAT), o servidor ouve também em IPv6 (`::`, porta rtcPort+2) e o
-  convite usa o IPv6 com CGNAT; DuckDNS nas Configurações (`host:duck`, com CGNAT grava só o IPv6). A mídia por IPv6
-  não dá para testar neste PC (sem IPv6). Testes sem mexer no roteador: `TRANSMITADA_HOST_TEST=1`
-  (+ `TRANSMITADA_HOST_PORT`/`_RTC`), `TRANSMITADA_FAKE_WAN=<ip>`, `TRANSMITADA_FAKE_IPV6=<ip>`, `TRANSMITADA_DUCKDNS_URL=<mock>`.
-  A branch `bapo` guarda a versão de teste que era um app separado ("Transmitada Bapo").
+- Modo Bapo (CGNAT/IPv6/DuckDNS) foi **removido** na 1.3.0 a pedido do usuário: hospedar é só IPv4 + UPnP. As chaves
+  antigas (`mode`, `duckDomain`, `duckToken`) são apagadas no `loadSettings`. A branch `bapo` continua guardada.
+  O `server.js` ainda aceita `IPV6`/`cfg.ipv6` (útil numa VPS). Teste de hospedar: `TRANSMITADA_HOST_TEST=1`
+  (+ `TRANSMITADA_HOST_PORT`/`_RTC`), sem mexer no roteador nem no firewall.
+- `settings:set` com valor `null` apaga a chave do settings.json.
 - Assistir várias pessoas: `watch.lives` (uma por transmissão; telas com `key` = `<liveId>:<espaço>`). Servidor 1.1.2+
   responde `features: ["multiwatch"]` no login e aceita `liveId` em consume/resume/pause/stopWatching; com servidor
   antigo (`canMulti()` falso) "assistir junto" vira troca. O som de cada pessoa toca no próprio `<audio>`; o do player é
@@ -116,5 +115,18 @@ rodar com um `host` e uma janela verde que esconde o cursor), `avatar` (rodar du
   `SetSystemCursor` enquanto o cursor está escondido e a interface recaptura a tela (`recaptureForCursor`); quando a
   seta padrão volta, recaptura de novo. A captura antiga precisa parar ANTES da nova, senão o Chromium reaproveita o
   mesmo capturador (com a seta velha). Marcador `cursor-blank` no userData devolve a seta se o app cair.
+- Novidades (notas da versão): o atualizador usa `fullChangelog` (GitHub: lista de { version, note } em HTML; feed
+  genérico de teste: `releaseNotes` do latest.yml em markdown). `noteTopics` no `main.js` transforma cada item da
+  lista em { t: título em negrito, d: resto } — **escrever as notas de release como lista com o título em negrito**.
+  Guardadas em `settings.updateNotes` ao baixar; a versão nova mostra as próprias (senão busca a release no GitHub;
+  `TRANSMITADA_NOTES_URL` troca por um JSON { body } de teste). Interface: versão no topo (pontinho até ver,
+  `settings.notesSeen`), "O que muda" no cartão de atualização e submenu "O que muda na X" na bandeja. Nada abre sozinho.
+- Seletor de salas: `settings.rooms` (máx. 12, guardadas no login; o servidor do próprio PC fica fora). `core/rooms.ts`
+  espia cada sala com o pedido `peek` do servidor (prova HMAC, sem entrar, feature `peek`); servidor antigo só aparece
+  como "ativa". Só as ativas aparecem (tela inicial e botão "Trocar de sala" na barra de baixo).
+- Cursor de jogo, alvo: a interface manda `srcIds` no `tray:state`; o `main.js` guarda o `display_id` de cada fonte
+  (`capture:sources`) e manda ao helper `targets w:<hwnd> r:<x>,<y>,<w>,<h>` (pixels físicos via `dipToScreenRect`). O
+  helper só deixa a seta transparente se a janela em primeiro plano for uma janela transmitida ou estiver num monitor
+  transmitido. Log: `[cursor] alvos:`, `jogo escondeu o cursor`, `seta devolvida`.
 - Ícone do usuário: 96 px (corte no centro) em data URL em `settings.avatar`; vai no `login` e no `setAvatar`, e o
   servidor (feature `avatar`) repassa na lista `users`. O `Avatar` procura pelo apelido; servidor antigo = só você vê.

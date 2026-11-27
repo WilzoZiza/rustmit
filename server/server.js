@@ -174,18 +174,28 @@ function dropDuplicates(c) {
 }
 
 // ---------------------------------------------------------------- métodos
+function checkProof(c, proof) {
+  const expected = crypto.createHmac("sha256", cfg.password).update(c.nonce).digest();
+  const got = Buffer.from(String(proof || ""), "hex");
+  if (got.length !== expected.length || !crypto.timingSafeEqual(got, expected)) throw new Error("Senha incorreta");
+}
 const methods = {
   async login(c, { nick, proof, version, cid, avatar }) {
-    const expected = crypto.createHmac("sha256", cfg.password).update(c.nonce).digest();
-    const got = Buffer.from(String(proof || ""), "hex");
-    if (got.length !== expected.length || !crypto.timingSafeEqual(got, expected)) throw new Error("Senha incorreta");
+    checkProof(c, proof);
     nick = String(nick || "").trim().slice(0, 24);
     if (!nick) throw new Error("Escolha um apelido");
     c.nick = nick; c.authed = true; c.cid = cid ? String(cid).slice(0, 40) : null; c.avatar = cleanAvatar(avatar);
     log(`entrou: ${nick} (v${version || "?"})`);
     dropDuplicates(c);
     setTimeout(pushPresence, 0);
-    return { id: c.id, lives: livesList(), users: usersList(), rtpCapabilities: null, features: ["multiwatch", "avatar"] };
+    return { id: c.id, lives: livesList(), users: usersList(), rtpCapabilities: null, features: ["multiwatch", "avatar", "peek"] };
+  },
+  // Espiar a sala sem entrar (seletor de salas do app): quem está online e quem está ao vivo. Pede a senha
+  // (a mesma prova do login), não aparece para ninguém e a conexão é fechada pelo app logo depois.
+  async peek(c, { proof }) {
+    checkProof(c, proof);
+    const users = [...clients.values()].filter(x => x.authed);
+    return { users: users.map(x => x.nick), lives: livesList().map(l => ({ nick: l.nick, title: l.title || "" })) };
   },
   async setAvatar(c, { avatar }) {
     if (avatar && !cleanAvatar(avatar)) throw new Error("Imagem inválida ou grande demais");
@@ -334,7 +344,7 @@ async function startServer(options = {}) {
       let msg; try { msg = JSON.parse(raw); } catch { return; }
       const fn = methods[msg.method];
       if (!fn) return send(ws, { id: msg.id, ok: false, error: "método desconhecido" });
-      if (!c.authed && msg.method !== "login") return send(ws, { id: msg.id, ok: false, error: "faça login" });
+      if (!c.authed && msg.method !== "login" && msg.method !== "peek") return send(ws, { id: msg.id, ok: false, error: "faça login" });
       try { send(ws, { id: msg.id, ok: true, data: await fn(c, msg.data || {}) }); }
       catch (e) { send(ws, { id: msg.id, ok: false, error: e.message }); }
     });

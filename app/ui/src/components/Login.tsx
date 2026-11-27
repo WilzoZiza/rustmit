@@ -2,13 +2,14 @@ import * as React from "react";
 import { SignIn, HardDrives, CircleNotch, Lock, User, Globe } from "@phosphor-icons/react";
 import { useApp } from "@/core/store";
 import { doLogin, doHost } from "@/core/session";
-import { saveSettings } from "@/core/settings";
-import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
+import { VersionNotes } from "./Notes";
+import { LoginRooms } from "./Rooms";
+import type { RoomStatus } from "@/core/store";
 
 export function Login() {
   const settings = useApp(s => s.settings), appInfo = useApp(s => s.appInfo);
@@ -17,7 +18,16 @@ export function Login() {
   const [pass, setPass] = React.useState(settings.password || appInfo.autotestPassword || "");
   const [nick, setNick] = React.useState(settings.nick || "");
   const [remember, setRemember] = React.useState(true);
-  const nickRef = React.useRef<HTMLInputElement>(null);
+  const nickRef = React.useRef<HTMLInputElement>(null), passRef = React.useRef<HTMLInputElement>(null);
+
+  // Sala escolhida na lista: com senha salva e apelido, entra direto; senão preenche e pede o que falta
+  const pickRoom = (r: RoomStatus) => {
+    setServer(r.server);
+    if (!r.password || r.needPass) { setPass(""); passRef.current?.focus(); return; }
+    setPass(r.password);
+    if (!nick.trim()) { nickRef.current?.focus(); useApp.setState({ loginError: "Escolha um apelido para entrar." }); return; }
+    doLogin(r.server, r.password, nick, remember);
+  };
 
   // Colar um convite no campo "Servidor" preenche servidor e senha
   const onPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
@@ -32,13 +42,14 @@ export function Login() {
         className="chamfer glass flex w-[400px] flex-col gap-4 rounded-xl border p-7 shadow-2xl">
         <div className="flex items-center gap-3">
           <img src="logo.png" className="chamfer-sm size-11 rounded-lg shadow-[0_0_18px_color-mix(in_srgb,var(--primary)_60%,transparent)]" />
-          <div>
-            <div className="text-xl font-bold leading-tight">Transmitada</div>
+          <div className="flex-1">
+            <div className="flex items-baseline gap-2 text-xl font-bold leading-tight">Transmitada <VersionNotes className="font-normal" /></div>
             <div className="text-xs text-muted-foreground">Entre no servidor do seu grupo</div>
           </div>
         </div>
 
-        <ModePicker mode={settings.mode === "bapo" ? "bapo" : "will"} />
+
+        <LoginRooms onPick={pickRoom} />
 
         <div className="grid gap-1.5">
           <Label htmlFor="srv" className="text-muted-foreground"><Globe size={14} /> Servidor</Label>
@@ -46,7 +57,7 @@ export function Login() {
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor="pw" className="text-muted-foreground"><Lock size={14} /> Senha do grupo</Label>
-          <Input id="pw" type="password" value={pass} onChange={e => setPass(e.target.value)} />
+          <Input id="pw" ref={passRef} type="password" value={pass} onChange={e => setPass(e.target.value)} />
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor="nk" className="text-muted-foreground"><User size={14} /> Seu apelido</Label>
@@ -66,31 +77,10 @@ export function Login() {
           {busy === "host" ? <CircleNotch className="animate-spin" /> : <HardDrives />} {busy === "host" ? "Ligando servidor… (o Windows pode pedir permissão)" : "Hospedar servidor neste PC"}
         </Button>
         <p className="text-xs leading-relaxed text-muted-foreground">
-          {settings.mode === "bapo"
-            ? "Seu PC vira o servidor do grupo. O app descobre se a sua internet tem CGNAT e, se tiver, usa o IPv6 (e o DuckDNS, se configurado) no convite."
-            : "Seu PC vira o servidor do grupo: o app abre as portas no roteador e te dá um convite para mandar aos amigos."}
+          {"Seu PC vira o servidor do grupo: o app abre as portas no roteador e te dá um convite para mandar aos amigos."}
         </p>
       </form>
     </div>
   );
 }
 
-// Modo escolhido ao abrir: muda só o jeito de hospedar (entrar num servidor e transmitir são iguais)
-const MODES = [
-  { id: "will", name: "Will", desc: "Hospeda como sempre: IP normal e portas abertas no roteador." },
-  { id: "bapo", name: "Bapo", desc: "Para internet com CGNAT: usa IPv6 e endereço fixo (DuckDNS)." },
-] as const;
-function ModePicker({ mode }: { mode: "will" | "bapo" }) {
-  return (
-    <div role="radiogroup" aria-label="Modo" className="grid grid-cols-2 gap-2">
-      {MODES.map(m => (
-        <button key={m.id} type="button" role="radio" aria-checked={mode === m.id} onClick={() => saveSettings({ mode: m.id })}
-          className={cn("chamfer-sm flex flex-col gap-0.5 rounded-lg border p-2.5 text-left transition-colors",
-            mode === m.id ? "border-primary bg-primary/15 shadow-[0_0_14px_color-mix(in_srgb,var(--primary)_35%,transparent)]" : "bg-card/40 hover:bg-accent")}>
-          <span className={cn("text-sm font-semibold", mode === m.id && "text-primary")}>{m.name}</span>
-          <span className="text-[11px] leading-snug text-muted-foreground">{m.desc}</span>
-        </button>
-      ))}
-    </div>
-  );
-}

@@ -13,6 +13,8 @@
 //       no lugar (fica parada no meio da tela). Aqui a seta do sistema vira transparente enquanto o cursor
 //       está escondido (ninguém a vê mesmo) e volta ao aparecer. Escreve "hidden" (recapturar) e "shown"
 //       ("shown-arrow" quando o cursor volta como a seta padrão: a captura guardou a transparente, recapturar).
+//       Só age quando a janela em primeiro plano é o que está sendo transmitido: o app manda pelo stdin
+//       "targets w:<hwnd> r:<x>,<y>,<w>,<h>" (janelas e monitores capturados; vazio = qualquer janela).
 //       Termina (e devolve a seta) quando o stdin fecha. --restore só devolve a seta e sai.
 using System;
 using System.Collections.Generic;
@@ -345,7 +347,46 @@ static class CursorGuard
     [DllImport("user32.dll")] static extern bool SetSystemCursor(IntPtr hcur, uint id);
     [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint action, uint param, IntPtr pv, uint winIni);
     [DllImport("user32.dll")] static extern IntPtr LoadCursor(IntPtr hInst, IntPtr id);
-    const uint OCR_NORMAL = 32512, SPI_SETCURSORS = 0x57;
+    [StructLayout(LayoutKind.Sequential)] struct RECT { public int left, top, right, bottom; }
+    [StructLayout(LayoutKind.Sequential)] struct MONITORINFO { public int cbSize; public RECT rcMonitor, rcWork; public int dwFlags; }
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+    [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr hmon, ref MONITORINFO mi);
+    [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr ctx);
+    const uint OCR_NORMAL = 32512, SPI_SETCURSORS = 0x57, GA_ROOT = 2, MONITOR_DEFAULTTONEAREST = 2;
+
+    // O que está sendo transmitido (mandado pelo app no stdin: "targets w:<hwnd> r:<x>,<y>,<w>,<h>").
+    // Só esconde a seta quando a janela em primeiro plano é uma janela transmitida ou está num monitor
+    // transmitido. Lista vazia = qualquer janela (o app não soube dizer).
+    static volatile long[] winTargets = new long[0];
+    static volatile int[][] rectTargets = new int[0][];
+    static void SetTargets(string line)
+    {
+        var w = new List<long>(); var r = new List<int[]>();
+        foreach (var t in line.Split(' ', StringSplitOptions.RemoveEmptyEntries).Skip(1))
+        {
+            if (t.StartsWith("w:") && long.TryParse(t.Substring(2), out var h)) w.Add(h);
+            else if (t.StartsWith("r:")) { var p = t.Substring(2).Split(','); if (p.Length == 4 && p.All(x => int.TryParse(x, out _))) r.Add(p.Select(int.Parse).ToArray()); }
+        }
+        winTargets = w.ToArray(); rectTargets = r.ToArray();
+        Console.Error.WriteLine($"alvos: {w.Count} janela(s), {r.Count} monitor(es)");
+    }
+    static bool ForegroundIsTarget()
+    {
+        var wt = winTargets; var rt = rectTargets;
+        if (wt.Length == 0 && rt.Length == 0) return true;
+        var fg = GetForegroundWindow();
+        if (fg == IntPtr.Zero) return false;
+        var root = GetAncestor(fg, GA_ROOT); if (root == IntPtr.Zero) root = fg;
+        foreach (var h in wt) if ((long)root == h || (long)fg == h) return true;
+        if (rt.Length == 0) return false;
+        var mi = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+        if (!GetMonitorInfo(MonitorFromWindow(root, MONITOR_DEFAULTTONEAREST), ref mi)) return true;
+        int cx = (mi.rcMonitor.left + mi.rcMonitor.right) / 2, cy = (mi.rcMonitor.top + mi.rcMonitor.bottom) / 2;
+        foreach (var b in rt) if (cx >= b[0] && cx < b[0] + b[2] && cy >= b[1] && cy < b[1] + b[3]) return true;
+        return false;
+    }
 
     // Seta 32x32 toda transparente (máscara AND = 1, XOR = 0). O SetSystemCursor destrói o handle recebido.
     static bool Blank()
@@ -362,8 +403,14 @@ static class CursorGuard
     public static int Run(bool restoreOnly)
     {
         if (restoreOnly) { Restore(); return 0; }
+        // pixels físicos nas coordenadas dos monitores (as mesmas que o app manda)
+        try { SetProcessDpiAwarenessContext((IntPtr)(-4)); } catch { }
         var stop = new ManualResetEvent(false);
-        new Thread(() => { try { var s = Console.OpenStandardInput(); var b = new byte[64]; while (s.Read(b, 0, b.Length) > 0) { } } catch { } stop.Set(); }) { IsBackground = true }.Start();
+        new Thread(() =>
+        {
+            try { string? l; while ((l = Console.In.ReadLine()) != null) if (l.StartsWith("targets")) SetTargets(l); } catch { }
+            stop.Set();
+        }) { IsBackground = true }.Start();
         bool blanked = false;
         var hiddenSince = DateTime.MaxValue;
         try
@@ -374,6 +421,8 @@ static class CursorGuard
                 if (!GetCursorInfo(ref ci)) continue;
                 // flags 0 = escondido (ShowCursor(false)); hCursor nulo = SetCursor(NULL). Os dois deixam a seta no vídeo.
                 bool hidden = ci.flags == 0 || ci.hCursor == IntPtr.Zero;
+                // escondido por um jogo que não está no que é transmitido: não mexe na seta de ninguém
+                if (hidden && !ForegroundIsTarget()) hidden = false;
                 if (!hidden)
                 {
                     hiddenSince = DateTime.MaxValue;

@@ -4,6 +4,20 @@ import { get } from "./store";
 
 type Handler = (d: any) => void;
 
+// Prova da senha: HMAC-SHA256 do desafio do servidor (a senha nunca vai pela rede)
+export async function hmacProof(pass: string, nonce: string) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(pass), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(nonce)));
+  return [...sig].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+// Endereço digitado/colado → URL do WebSocket (porta 7000 se faltar)
+export function serverUrl(server: string) {
+  let url = server.trim();
+  if (!/^wss?:\/\//.test(url)) url = "ws://" + url;
+  if (!/:\d+(\/|$)/.test(url.replace(/^wss?:\/\//, ""))) url += ":7000";
+  return url;
+}
+
 export const conn = {
   ws: null as WebSocket | null, seq: 0, reqs: new Map<number, { res: Handler; rej: Handler }>(), handlers: {} as Record<string, Handler[]>,
   url: "", pass: "", nick: "", wanted: false, me: null as any, looping: false,
@@ -22,10 +36,7 @@ export const conn = {
     });
   },
   async open(server: string, pass: string, nick: string) {
-    let url = server.trim();
-    if (!/^wss?:\/\//.test(url)) url = "ws://" + url;
-    if (!/:\d+(\/|$)/.test(url.replace(/^wss?:\/\//, ""))) url += ":7000";
-    this.url = url; this.pass = pass; this.nick = nick;
+    this.url = serverUrl(server); this.pass = pass; this.nick = nick;
     return this._connect();
   },
   _connect(): Promise<any> {
@@ -41,9 +52,7 @@ export const conn = {
         if (m.id) { const r = this.reqs.get(m.id); if (r) { this.reqs.delete(m.id); m.ok ? r.res(m.data) : r.rej(new Error(m.error)); } return; }
         if (m.notify === "challenge") {
           try {
-            const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(this.pass), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-            const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(m.data.nonce)));
-            const proof = [...sig].map(b => b.toString(16).padStart(2, "0")).join("");
+            const proof = await hmacProof(this.pass, m.data.nonce);
             const r = await this.req("login", { nick: this.nick, proof, version: get().appInfo.version, cid: this.cid, avatar: get().settings?.avatar || null });
             if (done) { try { ws.close(); } catch {} return; }   // já desistiu desta tentativa (tempo esgotado)
             clearTimeout(timer); done = true; authed = true; this.me = r; this.wanted = true;

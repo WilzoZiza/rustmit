@@ -3,7 +3,8 @@ import { T, log, sleep } from "./util";
 import { get, set, allTiles } from "./store";
 import { L, startLive, stopLive, changeSource, addSource, removeSource } from "./live";
 import { watchLive, setTileOn, toggleSolo, closeLive, setPersonVolume } from "./watch";
-import { openPicker } from "./session";
+import { openPicker, openNotes, doLogin, switchRoom } from "./session";
+import { conn } from "./conn";
 import { S, saveSettings } from "./settings";
 import { avatarFromFile, setAvatar } from "./avatar";
 
@@ -140,6 +141,30 @@ export async function runAutotest(kind: string) {
       log("SETTINGS tema:", S().theme, S().custom?.name, S().custom?.go);
     } else if (kind === "home") {
       await sleep(2500); await T.shot("home");
+    } else if (kind === "rooms") {
+      // Seletor de salas + novidades. Começa na tela inicial (sem entrar). Salas: TRANSMITADA_SERVER (ativa),
+      // a mesma porta + 100 (ativa, rodar um 2º servidor) e + 200 (desligada). Depois testa a troca de sala.
+      const [host, port] = String(get().appInfo.autotestServer).split(":"), pass = get().appInfo.autotestPassword;
+      const mk = (p: number) => ({ server: `${host}:${p}`, password: pass, last: Date.now() });
+      await saveSettings({ nick: "salas-" + Math.random().toString(36).slice(2, 5), rooms: [mk(+port), mk(+port + 100), mk(+port + 200), { ...mk(+port + 100), server: `localhost:${+port + 100}`, password: "errada" }] });
+      set({ screen: "loading" }); await sleep(50); set({ screen: "login" });
+      await sleep(5500);
+      log("ROOMS tela inicial:", get().rooms.map(r => `${r.server}=${r.status}${r.users ? `(${r.users.length} online)` : ""}${r.needPass ? "(senha)" : ""}`).join(" "));
+      await T.shot("rooms-login");
+      log("NOTES atual:", JSON.stringify(get().currentNotes));
+      openNotes("current"); await sleep(900); await T.shot("notes-current"); openNotes(null);
+      log("NOTES vistas:", S().notesSeen);
+      await doLogin(get().rooms[0].server, pass, S().nick, true);
+      await sleep(3000);
+      (document.querySelector("[aria-label='Trocar de sala']") as HTMLElement | null)?.click();
+      await sleep(2500); await T.shot("rooms-switcher");
+      log("ROOMS no app:", document.querySelectorAll("[data-slot='popover-content'] [role='button']").length, "outra(s) sala(s) ativa(s)");
+      const other = get().rooms.find(r => r.status === "on" && r.server.endsWith(":" + (+port + 100)) && !r.needPass);
+      if (other) { await switchRoom(other); await sleep(2500); log("ROOMS trocou para", conn.url, "conectado:", get().connected); }
+      // novidades de uma atualização baixada (TRANSMITADA_UPDATE_URL com um latest.yml de teste)
+      for (let i = 0; i < 40 && !get().update.notes?.length; i++) await sleep(500);
+      log("NOTES atualização:", get().update.state, get().update.version, JSON.stringify(get().update.notes));
+      openNotes("update"); await sleep(900); await T.shot("notes-update");
     }
   } catch (e: any) { log("ERRO autotest", kind, e.message); }
 }

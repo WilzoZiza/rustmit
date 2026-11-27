@@ -1,13 +1,14 @@
 // Sessão: login, servidor hospedado, presença, seletor de tela, atualizações e atalho global.
 import { T, log, toast } from "./util";
 import { conn } from "./conn";
-import { get, set, setPicker, setWL, useApp, type Source } from "./store";
+import { get, set, setPicker, setWL, useApp, type Source, type RoomStatus } from "./store";
 import { loadSettings, saveSettings, S } from "./settings";
 import { applyAppearance } from "./theme";
 import { refreshAudioApps } from "./audio";
 import { L, startLive, stopLive, restartLive, changeSource, addSource, recaptureForCursor } from "./live";
 import { watchLive, leaveWatch, waitForNick, checkPending, watchingId } from "./watch";
 import { runAutotest } from "./autotest";
+import { rememberRoom } from "./rooms";
 
 // ---------------------------------------------------------------- início
 export async function init() {
@@ -17,7 +18,11 @@ export async function init() {
   applyAppearance(s);
   // Depois de uma atualização, avisa uma vez
   const wasUpdated = s.lastVersion ? s.lastVersion !== appInfo.version : !!s.nick;
-  if (wasUpdated) setTimeout(() => toast(`Atualizado para a versão ${appInfo.version}`, 6000, "success"), 800);
+  // Novidades desta versão: ficam no menu (versão no topo da barra lateral); o aviso só oferece abrir
+  T.notesCurrent?.().then((n: any) => { if (n?.list?.length) set({ currentNotes: n }); });
+  T.onNotesOpen?.((which: "current" | "update") => openNotes(which));
+  if (wasUpdated) setTimeout(() => toast(`Atualizado para a versão ${appInfo.version}`, 8000, "success",
+    { label: "Novidades", onClick: () => openNotes("current") }), 800);
   if (s.lastVersion !== appInfo.version) saveSettings({ lastVersion: appInfo.version });
   T.onHostChanged((i: any) => setHost(i));
   T.onUpdate((u: any) => set({ update: u }));
@@ -30,7 +35,7 @@ export async function init() {
   let lastTray = "";
   const sendTray = () => {
     const st = get();
-    const t = { app: st.screen === "app", live: !!st.live, viewers: st.live?.viewers.length || 0, watching: st.watch?.lives.map(l => l.nick).join(", ") || "" };
+    const t = { app: st.screen === "app", live: !!st.live, srcIds: st.live?.sources.map(x => x.id) || [], viewers: st.live?.viewers.length || 0, watching: st.watch?.lives.map(l => l.nick).join(", ") || "" };
     const k = JSON.stringify(t);
     if (k !== lastTray) { lastTray = k; T.trayState?.(t); }
   };
@@ -38,6 +43,7 @@ export async function init() {
   set({ screen: "login" });
   if (appInfo.autotest === "fpsbench") return runAutotest("fpsbench");
   const nick = s.nick || "";
+  if (appInfo.autotest === "rooms") return runAutotest("rooms");   // começa na tela inicial
   if (appInfo.autotest === "hostserver") return doHost("dono-" + Math.random().toString(36).slice(2, 5));
   if (appInfo.autotest) return doLogin(appInfo.autotestServer, appInfo.autotestPassword, appInfo.autotest + "-" + Math.random().toString(36).slice(2, 5), false);
   if (s.hostEnabled && s.autoLogin && nick) doHost(nick);
@@ -51,6 +57,7 @@ export async function doLogin(server: string, pass: string, nick: string, rememb
   try {
     const r = await conn.open(server, pass, nick);
     if (!get().appInfo.autotest) await saveSettings({ server, nick, password: remember ? pass : "", autoLogin: remember });
+    if (!get().appInfo.autotest) await rememberRoom(server, remember ? pass : "");
     enterApp(r);
   } catch (e: any) { set({ loginError: e.message }); }
   finally { set({ loginBusy: "" }); }
@@ -80,7 +87,7 @@ export async function copyInvite() { await T.copy(inviteText()); toast("Convite 
 function enterApp(r: any) {
   set({ screen: "app", connected: true, nick: conn.nick, lives: r.lives || [], users: r.users || [], panel: "home" });
   applyShortcutSetting(true);   // registra o atalho global salvo (se estiver ligado)
-  runAutotest(get().appInfo.autotest);
+  if (get().appInfo.autotest !== "rooms") runAutotest(get().appInfo.autotest);   // o de salas já está rodando
 }
 export async function logout() {
   if (L) await stopLive();
@@ -89,6 +96,19 @@ export async function logout() {
   if (get().host) { await T.hostStop(); set({ host: null }); }
   await saveSettings({ autoLogin: false });
   set({ screen: "login", watch: null, live: null, theater: false });
+}
+// Seletor de salas: sai da atual (encerrando o que estiver aberto) e entra na escolhida
+export async function switchRoom(room: RoomStatus) {
+  if (!room.password) return toast("Essa sala não tem a senha salva: saia e entre por ela na tela inicial.", 5000, "error");
+  const busy = [L && "sua transmissão", watchingId() && "o que você está assistindo", get().host && "o seu servidor (quem estiver nele cai)"].filter(Boolean);
+  if (busy.length && !confirm(`Trocar de sala vai encerrar ${busy.join(", ")}. Continuar?`)) return;
+  const nick = get().nick || S().nick || "";
+  if (L) await stopLive();
+  if (watchingId()) leaveWatch();
+  conn.close();
+  if (get().host) { await T.hostStop(); set({ host: null }); await saveSettings({ hostEnabled: false }); }
+  set({ watch: null, live: null, theater: false, connected: false, screen: "login" });
+  await doLogin(room.server, room.password, nick, true);
 }
 export async function stopHosting() {
   if (L) await stopLive();
@@ -190,6 +210,13 @@ export async function shortcutToggle() {
 }
 
 // ---------------------------------------------------------------- atualização
+export function openNotes(which: "current" | "update" | null) {
+  if (which === "current" && !get().currentNotes) which = null;
+  if (which === "update" && !get().update.notes?.length) which = null;
+  if (which && get().screen === "app" && get().theater) set({ theater: false });   // a barra lateral precisa estar à vista
+  set({ notesOpen: which });
+  if (which === "current" && S().notesSeen !== get().appInfo.version) saveSettings({ notesSeen: get().appInfo.version });
+}
 export async function checkUpdate() { set({ update: await T.updateCheck() }); }
 export async function installUpdate() {
   const busy = [L && "sua transmissão", get().host && "o servidor (quem estiver conectado cai e volta sozinho)"].filter(Boolean);

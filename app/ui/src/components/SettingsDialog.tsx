@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Keyboard, Palette, ArrowCircleUp, AppWindow, PencilSimple, Eraser, CircleNotch, CheckCircle, Globe, WarningCircle, UserCircle, Cursor, ImageSquare, Trash } from "@phosphor-icons/react";
+import { Keyboard, Palette, ArrowCircleUp, AppWindow, PencilSimple, Eraser, CircleNotch, CheckCircle, UserCircle, Cursor, ImageSquare, Trash } from "@phosphor-icons/react";
 import { useApp, set } from "@/core/store";
 import { saveSettings, S, editTheme, selectTheme } from "@/core/settings";
 import { applyShortcutSetting, checkUpdate, installUpdate } from "@/core/session";
@@ -31,7 +31,7 @@ export function Row({ label, children }: { label: React.ReactNode; children: Rea
 }
 
 export function SettingsDialog() {
-  const open = useApp(s => s.settingsOpen), bapo = useApp(s => s.settings.mode === "bapo");
+  const open = useApp(s => s.settingsOpen);
   return (
     <Dialog open={open} onOpenChange={(o) => set({ settingsOpen: o })}>
       <DialogContent className="chamfer glass flex max-h-[90vh] w-[min(600px,94vw)] max-w-none flex-col gap-4 sm:max-w-none">
@@ -43,46 +43,12 @@ export function SettingsDialog() {
           <ProfileSection />
           <WindowSection />
           <StreamSection />
-          {bapo && <DuckSection />}
           <ShortcutSection />
           <AppearanceSection />
           <UpdateSection />
         </div>
       </DialogContent>
     </Dialog>
-  );
-}
-
-// ---------- endereço fixo (DuckDNS) ----------
-// Cada pessoa que hospeda cria a própria conta grátis em duckdns.org (subdomínio + token).
-function DuckSection() {
-  const s = useApp(st => st.settings), host = useApp(st => st.host);
-  const [domain, setDomain] = React.useState(s.duckDomain || ""), [token, setToken] = React.useState(s.duckToken || "");
-  const [busy, setBusy] = React.useState(false), [res, setRes] = React.useState<any>(null);
-  const save = async () => {
-    setBusy(true); setRes(null);
-    try {
-      const r = await T.hostDuck({ domain, token });
-      await saveSettings({ duckDomain: domain.trim().toLowerCase().replace(/\.duckdns\.org.*$/, ""), duckToken: token.trim() });
-      setRes(r);
-    } finally { setBusy(false); }
-  };
-  const line = !res ? null : res.cleared ? { ok: true, t: "Endereço fixo desligado: o convite volta a usar o IP." }
-    : res.ok ? { ok: true, t: `${res.domain} aponta para o seu ${res.ipv6 ? "IPv6 (sua internet tem CGNAT)" : "IP"}.${host ? " O convite já usa esse nome." : " Ele passa a ir no convite quando você hospedar."}` }
-    : { ok: false, t: `Não funcionou: ${res.error}.` };
-  return (
-    <Section icon={Globe} title="Endereço fixo para hospedar (DuckDNS)">
-      <p className="text-xs text-muted-foreground">Quando você hospeda, o convite leva o seu IP, que a operadora troca de vez em quando. Com o DuckDNS (grátis, em duckdns.org) o convite vira um nome fixo, como <b>meugrupo.duckdns.org:7000</b>, e o app atualiza o IP sozinho. Com CGNAT o nome aponta para o seu IPv6.</p>
-      <div className="grid grid-cols-[1fr_1fr] gap-2">
-        <Input placeholder="subdomínio (ex.: meugrupo)" value={domain} onChange={e => setDomain(e.target.value)} />
-        <Input placeholder="token do DuckDNS" type="password" value={token} onChange={e => setToken(e.target.value)} />
-      </div>
-      <div className="flex items-center gap-2 text-sm">
-        {line && (line.ok ? <CheckCircle className="shrink-0 text-success" weight="fill" /> : <WarningCircle className="shrink-0 text-destructive" weight="fill" />)}
-        <span className="flex-1 text-xs">{line?.t}</span>
-        <Button size="sm" variant="secondary" onClick={save} disabled={busy}>{busy && <CircleNotch className="animate-spin" />} Salvar e testar</Button>
-      </div>
-    </Section>
   );
 }
 

@@ -6,17 +6,20 @@ export type LiveItem = { id: string; nick: string; title?: string; viewers: numb
 export type User = { id: string; nick: string; avatar?: string | null; live: boolean; watching?: string | null };
 export type Source = { id: string; name: string; type: "screen" | "window"; thumb?: string | null; icon?: string | null; width?: number | null; height?: number | null; refresh?: number | null };
 export type AudioApp = { exe: string; path: string; name: string; title: string; pids: number[]; audio: boolean; playing: boolean; self: boolean; icon?: string | null };
-export type HostInfo = { running: boolean; publicIp?: string | null; lanIp?: string; port?: number; rtcPort?: number; password?: string; upnp?: boolean; firewall?: boolean;
-  mode?: "will" | "bapo"; ipv6?: string | null; nat?: "aberto" | "cgnat" | "duplo" | "desconhecido"; wanIp?: string | null; address?: string;
-  duck?: { domain: string; ok: boolean; ipv6?: boolean; error?: string | null } | null };
+export type HostInfo = { running: boolean; publicIp?: string | null; lanIp?: string; port?: number; rtcPort?: number; password?: string; upnp?: boolean; firewall?: boolean; address?: string };
 // Tela recebida: `key` = "<liveId>:<espaço>" (quem assiste pode estar em várias transmissões ao mesmo tempo)
 export type Tile = { key: string; liveId: string; slot: string; label: string; on: boolean; stream: MediaStream; trackId: string; consumerId: string };
 export type Overlay = { text: string; spinner?: boolean; back?: boolean };
 // Uma transmissão assistida (pessoa): telas, som, volume próprio e a sala
 export type WatchLive = { liveId: string; nick: string; title: string; tiles: Tile[]; audio: MediaStream | null; overlay: Overlay | null; room: Room | null; vol: number; muted: boolean };
-export type HostSource = { slot: string; name: string; stream: MediaStream; main: boolean };
+export type HostSource = { slot: string; id: string; name: string; stream: MediaStream; main: boolean };
 export type Room = { owner: { nick: string }; viewers: { id: string; nick: string }[] };
-export type UpdateState = { state: string; version?: string; percent?: number; error?: string };
+// Salas (servidores) em que você já entrou e o que a espiada de cada uma achou
+export type SavedRoom = { server: string; password: string; last: number };
+export type RoomStatus = SavedRoom & { url: string; status: "checking" | "on" | "off"; users?: string[]; lives?: { nick: string; title: string }[]; needPass?: boolean };
+// Novidades: tópicos das notas de cada versão (título + detalhe)
+export type NoteList = { version: string; items: { t: string; d: string }[] }[];
+export type UpdateState = { state: string; version?: string; percent?: number; error?: string; notes?: NoteList };
 
 export type State = {
   appInfo: any;
@@ -49,6 +52,10 @@ export type State = {
   settingsOpen: boolean;
   themeEditorOpen: boolean;
   update: UpdateState;
+  // novidades da versão atual (depois de atualizar) e qual painel de novidades está aberto
+  currentNotes: { version: string; list: NoteList } | null;
+  rooms: RoomStatus[];
+  notesOpen: null | "current" | "update";
 };
 
 export const useApp = create<State>(() => ({
@@ -74,6 +81,9 @@ export const useApp = create<State>(() => ({
   settingsOpen: false,
   themeEditorOpen: false,
   update: { state: "idle" },
+  currentNotes: null,
+  rooms: [],
+  notesOpen: null,
 }));
 
 export const get = () => useApp.getState();

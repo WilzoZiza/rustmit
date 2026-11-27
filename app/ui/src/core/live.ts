@@ -32,8 +32,8 @@ export async function captureVideo(src: Source) {
 function pushSources() {
   if (!L) return;
   setLive({ sources: [
-    { slot: "v0", name: L.src.name, stream: new MediaStream([L.track]), main: true },
-    ...L.extras.map(x => ({ slot: x.slot, name: x.src.name, stream: new MediaStream([x.track]), main: false })),
+    { slot: "v0", id: L.src.id, name: L.src.name, stream: new MediaStream([L.track]), main: true },
+    ...L.extras.map(x => ({ slot: x.slot, id: x.src.id, name: x.src.name, stream: new MediaStream([x.track]), main: false })),
   ], codec: L.codec });
 }
 

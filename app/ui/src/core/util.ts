@@ -6,8 +6,8 @@ export const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 export const fmtBits = (b: number) => (b >= 1e6 ? (b / 1e6).toFixed(1) + " Mbps" : Math.round(b / 1e3) + " kbps");
 export const log = (...a: any[]) => T.log(...a);
 
-export function toast(msg: string, ms = 3500, kind: "info" | "success" | "error" = "info") {
-  const opts = { duration: ms };
+export function toast(msg: string, ms = 3500, kind: "info" | "success" | "error" = "info", action?: { label: string; onClick: () => void }) {
+  const opts = { duration: ms, action };
   if (kind === "success") sonner.success(msg, opts);
   else if (kind === "error") sonner.error(msg, opts);
   else sonner(msg, opts);

@@ -9,8 +9,6 @@ const os = require("os");
 const NAME = "Transmitada";
 const APP_ID = "br.transmitada.app";
 const DEFAULT_PORT = 7000, DEFAULT_RTC = 40000;
-// Modos escolhidos na tela inicial: "will" hospeda como sempre (IPv4 + UPnP); "bapo" é para internet com
-// CGNAT (descobre a rede, ouve também em IPv6 e mantém o endereço fixo do DuckDNS).
 
 // Perfis separados (permite abrir 2 instâncias para teste: --profile=teste)
 const profileArg = process.argv.find(a => a.startsWith("--profile="));
@@ -126,11 +124,23 @@ function trayMenu() {
   return Menu.buildFromTemplate([
     { label: "Abrir o " + NAME, click: showWindow },
     ...(upd ? [{ label: "Reiniciar e atualizar para " + upd, click: requestUpdateInstall }] : []),
+    ...(upd && updateState.notes?.length ? [{ label: "O que muda na " + upd, submenu: notesMenu(updateState.notes) }] : []),
     { type: "separator" },
     { label: t.live ? "Encerrar transmissão" : "Começar transmissão", enabled: t.app, click: () => win?.webContents.send("shortcut:fired") },
     { type: "separator" },
     { label: "Sair", click: quitApp },
   ]);
+}
+// Tópicos das notas no menu da bandeja (só os títulos); clicar abre as novidades completas na interface
+function notesMenu(list) {
+  const open = () => { showWindow(); win?.webContents.send("notes:open", "update"); };
+  const items = [];
+  for (const n of list) {
+    if (list.length > 1) items.push({ label: "Versão " + n.version, enabled: false });
+    for (const x of n.items) items.push({ label: "•  " + x.t.replace(/&/g, "&&").slice(0, 70), click: open });
+  }
+  items.push({ type: "separator" }, { label: "Ver tudo no app", click: open });
+  return items;
 }
 function updateTray() {
   if (!tray) return;
@@ -149,7 +159,7 @@ function createTray() {
     updateTray();
   } catch (e) { console.warn("bandeja indisponível", e.message); }
 }
-ipcMain.on("tray:state", (_e, s) => { trayState = { ...trayState, ...s }; updateTray(); syncCursorGuard(); });
+ipcMain.on("tray:state", (_e, s) => { trayState = { ...trayState, ...s }; updateTray(); syncCursorGuard(); sendCursorTargets(); });
 
 // ------------------------------------------------------------ Cursor escondido por jogos
 // Quando um jogo esconde o cursor, a captura do Chromium desenha a seta padrão no lugar (parada no meio da
@@ -165,10 +175,15 @@ function syncCursorGuard() {
     cursorGuard = proc;
     proc.stdout.on("data", (b) => {
       for (const l of String(b).split(/\r?\n/).filter(Boolean)) {
-        if (l === "hidden") { try { fs.writeFileSync(CURSOR_MARK(), "1"); } catch {} win?.webContents.send("cursor:recapture", l); }
-        if (l.startsWith("shown")) { try { fs.unlinkSync(CURSOR_MARK()); } catch {} if (l === "shown-arrow") win?.webContents.send("cursor:recapture", l); }
+        if (l === "hidden") { console.log("[cursor] jogo escondeu o cursor: seta transparente, recapturando"); try { fs.writeFileSync(CURSOR_MARK(), "1"); } catch {} win?.webContents.send("cursor:recapture", l); }
+        if (l.startsWith("shown")) {
+          console.log(`[cursor] seta devolvida (${l === "shown-arrow" ? "voltou a seta padrão: recapturando" : "outro cursor, sem recaptura"})`);
+          try { fs.unlinkSync(CURSOR_MARK()); } catch {}
+          if (l === "shown-arrow") win?.webContents.send("cursor:recapture", l);
+        }
       }
     });
+    lastTargets = ""; sendCursorTargets();
     proc.stderr.on("data", d => console.log("[cursor]", d.toString().trim()));
     proc.on("exit", () => { if (cursorGuard === proc) cursorGuard = null; restoreCursor(); });
   } else if (!want && cursorGuard) {
@@ -176,6 +191,31 @@ function syncCursorGuard() {
     try { proc.stdin.end(); } catch {}
     setTimeout(() => { try { proc.kill(); } catch {} }, 1000);
   }
+}
+// Só esconde a seta quando o jogo em primeiro plano está no que está sendo transmitido: a janela capturada ou
+// um monitor capturado (o SetSystemCursor vale para o Windows inteiro). Os alvos vão pelo stdin do helper:
+// "targets w:<hwnd> r:<x>,<y>,<w>,<h>" (retângulos em pixels físicos). Sem alvos conhecidos, vale qualquer janela.
+const sourceDisplay = new Map();   // id da fonte de captura → display_id (do último getSources)
+let lastTargets = "";
+function cursorTargets() {
+  const out = [];
+  for (const id of trayState.srcIds || []) {
+    const w = String(id).match(/^window:(\d+):/);
+    if (w) { out.push("w:" + w[1]); continue; }
+    const d = screen.getAllDisplays().find(x => String(x.id) === String(sourceDisplay.get(id)));
+    if (!d) return [];   // não sei qual é o monitor: melhor esconder em qualquer lugar do que nunca
+    const b = process.platform === "win32" ? screen.dipToScreenRect(null, d.bounds) : d.bounds;
+    out.push(`r:${b.x},${b.y},${b.width},${b.height}`);
+  }
+  return out;
+}
+function sendCursorTargets() {
+  if (!cursorGuard) return;
+  const line = "targets " + cursorTargets().join(" ");
+  if (line === lastTargets) return;
+  lastTargets = line;
+  console.log("[cursor] alvos:", line.slice(8) || "qualquer janela");
+  try { cursorGuard.stdin.write(line + "\n"); } catch {}
 }
 function restoreCursor() {
   if (!fs.existsSync(CURSOR_MARK())) return;
@@ -190,7 +230,10 @@ app.on("window-all-closed", () => app.quit());
 
 // ------------------------------------------------------------ IPC básicos
 ipcMain.handle("settings:get", () => readSettings());
-ipcMain.handle("settings:set", (_e, patch) => { const s = { ...readSettings(), ...patch }; writeSettings(s); if ("hideGameCursor" in patch) syncCursorGuard(); return s; });
+ipcMain.handle("settings:set", (_e, patch) => {
+  const s = { ...readSettings(), ...patch };
+  for (const k of Object.keys(patch)) if (patch[k] === null) delete s[k];   // null apaga a chave
+  writeSettings(s); if ("hideGameCursor" in patch) syncCursorGuard(); return s; });
 ipcMain.handle("app:info", () => ({ name: NAME, version: app.getVersion(), pid: process.pid, autotest: process.env.TRANSMITADA_AUTOTEST || "",
   autotestServer: process.env.TRANSMITADA_SERVER || "", autotestPassword: process.env.TRANSMITADA_PASSWORD || "", autotestSrc: process.env.TRANSMITADA_SRC || "screen" }));
 ipcMain.on("log", (_e, ...a) => console.log("[renderer]", ...a));
@@ -214,6 +257,7 @@ async function getSourcesSafe() {
 ipcMain.handle("capture:sources", async () => {
   const sources = await getSourcesSafe();
   const displays = screen.getAllDisplays();
+  for (const s of sources) if (s.display_id) sourceDisplay.set(s.id, s.display_id);
   return sources
     .filter(s => !s.name.startsWith("Transmitada"))
     .map(s => {
@@ -328,89 +372,6 @@ async function upnpUnmap(port, rtcPort) {
   const lines = hostPorts(port, rtcPort).map(([p, n]) => `try { $m.Remove(${n},'${p}') } catch {}`);
   await ps(`$n = New-Object -ComObject HNetCfg.NATUPnP; $m = $n.StaticPortMappingCollection; if ($m -ne $null) { ${lines.join("; ")} }`);
 }
-// ---- CGNAT / NAT dupla
-// Com CGNAT o "IP público" é da operadora (dividido com outros clientes): o UPnP abre a porta só no
-// nosso roteador e ninguém de fora chega. Descobrimos comparando o IP que o roteador tem do lado de
-// fora (UPnP) com o IP que a internet vê. Sem UPnP, o tracert mostra se o caminho passa por 100.64.0.0/10.
-const ip4n = a => a.split(".").reduce((n, x) => n * 256 + +x, 0);
-const isIp4 = a => /^\d+\.\d+\.\d+\.\d+$/.test(a || "");
-const inNet = (a, base, bits) => isIp4(a) && Math.floor(ip4n(a) / 2 ** (32 - bits)) === Math.floor(ip4n(base) / 2 ** (32 - bits));
-const isCgnatIp = a => inNet(a, "100.64.0.0", 10);
-const isPrivateIp = a => inNet(a, "10.0.0.0", 8) || inNet(a, "172.16.0.0", 12) || inNet(a, "192.168.0.0", 16);
-async function upnpWanIp() {
-  const r = await ps(`$n = New-Object -ComObject HNetCfg.NATUPnP; $m = $n.StaticPortMappingCollection; if ($m -ne $null) { foreach ($x in $m) { if ($x.ExternalIPAddress) { $x.ExternalIPAddress; break } } }`);
-  return isIp4(r.out) ? r.out : null;
-}
-function tracertHops() {
-  return new Promise(res => execFile("tracert", ["-d", "-h", "3", "-w", "700", "1.1.1.1"], { windowsHide: true, timeout: 20000 }, (_e, out) => {
-    res(String(out || "").split(/\r?\n/).map(l => l.match(/^\s*\d+\s.*?(\d+\.\d+\.\d+\.\d+)\s*$/)).filter(Boolean).map(m => m[1]));
-  }));
-}
-// nat: "aberto" (IP público no roteador), "cgnat", "duplo" (roteador atrás de outro/modem), "desconhecido"
-async function detectNat(pub, upnpOk) {
-  const fake = process.env.TRANSMITADA_FAKE_WAN;   // teste: simula o IP externo do roteador
-  const wan = fake || (upnpOk ? await upnpWanIp() : null);
-  if (wan) {
-    if (pub && wan === pub) return { nat: "aberto", wanIp: wan };
-    if (isPrivateIp(wan)) return { nat: "duplo", wanIp: wan };
-    return { nat: "cgnat", wanIp: wan };   // 100.64.x.x ou outro IP público: há outra NAT no caminho
-  }
-  const hops = await tracertHops();
-  return { nat: hops.some(isCgnatIp) ? "cgnat" : "desconhecido", wanIp: null, hops };
-}
-
-// ---- IPv6: com CGNAT costuma ser a única porta de entrada (o IPv6 é público, sem NAT)
-function localIpv6s() {
-  const out = [];
-  for (const [name, list] of Object.entries(os.networkInterfaces()))
-    for (const i of list || [])
-      if (i.family === "IPv6" && !i.internal && /^[23]/i.test(i.address) && !/^2001:0?:|^2002:/i.test(i.address)
-        && !/vEthernet|VirtualBox|VMware|WSL|Hyper-V|Teredo|isatap/i.test(name)) out.push(i.address);
-  return out;
-}
-async function publicIpv6() {
-  if (process.env.TRANSMITADA_FAKE_IPV6) return process.env.TRANSMITADA_FAKE_IPV6;
-  const locals = localIpv6s();
-  if (!locals.length) return null;
-  let out = null;   // o Windows sai pelo endereço temporário; para receber, o fixo é melhor
-  try { const r = await fetch("https://api6.ipify.org", { signal: AbortSignal.timeout(6000) }); const t = (await r.text()).trim(); if (t.includes(":")) out = t; } catch {}
-  if (!out) return null;   // tem endereço mas não sai para a internet por IPv6
-  return locals.find(a => a !== out) || out;
-}
-
-// ---- DuckDNS: nome fixo (fulano.duckdns.org) que acompanha o IP. Com CGNAT aponta só para o IPv6.
-const duckName = s => String(s || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\.duckdns\.org.*$/, "");
-let duckLast = "";   // evita limpar/regravar o registro a cada 5 min sem mudança
-async function duckUpdate(info, force) {
-  const s = readSettings();
-  if (s.mode !== "bapo") return null;
-  const dom = duckName(s.duckDomain), tok = String(s.duckToken || "").trim();
-  if (!dom || !tok) return null;
-  const domain = dom + ".duckdns.org";
-  const useV6 = info.nat === "cgnat";
-  const ip = useV6 ? info.ipv6 : info.publicIp;
-  if (!ip) return { domain, ok: false, error: useV6 ? "CGNAT sem IPv6: o DuckDNS não tem para onde apontar" : "IP público desconhecido" };
-  const key = `${dom}|${ip}|${useV6}`;
-  if (!force && key === duckLast) return info.duck;
-  const base = process.env.TRANSMITADA_DUCKDNS_URL || "https://www.duckdns.org/update";
-  const call = async (o) => { const r = await fetch(base + "?" + new URLSearchParams({ domains: dom, token: tok, ...o }), { signal: AbortSignal.timeout(8000) }); return (await r.text()).trim(); };
-  try {
-    // limpa antes para não sobrar um IPv4 (inalcançável no CGNAT) ou um IPv6 velho
-    await call({ clear: "true" });
-    const t = await call(useV6 ? { ip, ipv6: ip } : { ip });
-    const ok = t.startsWith("OK");
-    if (ok) duckLast = key;
-    console.log("[servidor] DuckDNS", domain, ok ? "atualizado" : "recusou", useV6 ? "(IPv6)" : "(IPv4)");
-    return { domain, ok, ipv6: useV6, error: ok ? null : t.startsWith("KO") ? "subdomínio ou token errado" : "resposta estranha do DuckDNS" };
-  } catch { return { domain, ok: false, error: "o DuckDNS não respondeu" }; }
-}
-// Endereço que vai no convite
-function inviteAddress(i) {
-  if (i.duck?.ok) return `${i.duck.domain}:${i.port}`;
-  if (i.nat === "cgnat" && i.ipv6) return `[${i.ipv6}]:${i.port}`;
-  return `${i.publicIp || i.lanIp}:${i.port}`;
-}
-
 const workerBin = () => path.join(__dirname.replace("app.asar", "app.asar.unpacked"), "node_modules", "mediasoup", "worker", "out", "Release", "mediasoup-worker.exe");
 
 // Libera o app e o worker de mídia no firewall do Windows. Também apaga regras de BLOQUEIO
@@ -439,55 +400,31 @@ async function startHosting({ password, port = +process.env.TRANSMITADA_HOST_POR
   if (hosted) return hosted.info;
   const s = readSettings();
   password = password || s.hostPassword || crypto.randomBytes(6).toString("base64url");
-  const lan = lanIp(), bapo = s.mode === "bapo";
-  const [pub, firewall, ipv6] = await Promise.all([publicIp(), HOST_TEST || ensureFirewall(), bapo ? publicIpv6() : null]);
-  const upnp = HOST_TEST ? !!process.env.TRANSMITADA_FAKE_WAN : await upnpMap(lan, port, rtcPort);
-  // Will: como sempre foi (só IPv4 + UPnP). Bapo: descobre CGNAT e usa IPv6.
-  const nat = bapo ? await detectNat(pub, upnp) : {};
-  console.log("[servidor] modo", bapo ? "Bapo" : "Will", bapo ? `| rede: ${nat.nat}` : "", "| UPnP", upnp ? "ok" : "não", bapo ? `| IPv6 ${ipv6 ? "sim" : "não"}` : "");
+  const lan = lanIp();
+  const [pub, firewall] = await Promise.all([publicIp(), HOST_TEST || ensureFirewall()]);
+  const upnp = HOST_TEST ? false : await upnpMap(lan, port, rtcPort);
+  console.log("[servidor] UPnP", upnp ? "ok" : "não", "| IP público", pub ? "ok" : "desconhecido");
   // O mediasoup precisa achar o worker fora do .asar
   process.env.MEDIASOUP_WORKER_BIN = workerBin();
   const { startServer } = require("./embedded-server.js");
-  const srv = await startServer({ noConfigFile: true, password, port, rtcPort, publicIp: pub || lan, lanIp: lan, ipv6,
+  const srv = await startServer({ noConfigFile: true, password, port, rtcPort, publicIp: pub || lan, lanIp: lan,
     log: (...a) => console.log("[servidor]", ...a) });
-  const info = { running: true, mode: bapo ? "bapo" : "will", publicIp: pub, lanIp: lan, port, rtcPort, password, upnp, firewall, ipv6, ...nat };
-  info.duck = await duckUpdate(info, true);
-  info.address = inviteAddress(info);
+  const info = { running: true, publicIp: pub, lanIp: lan, port, rtcPort, password, upnp, firewall, address: `${pub || lan}:${port}` };
   hosted = { srv, info };
   writeSettings({ ...readSettings(), hostEnabled: true, hostPassword: password });
-  // Se a operadora trocar o IP (v4 ou v6), reinicia anunciando o novo; o DuckDNS acompanha
+  // Se a operadora trocar o IP, reinicia anunciando o novo
   clearInterval(ipWatch);
   ipWatch = setInterval(async () => {
     if (!hosted) return;
-    const [now, now6] = await Promise.all([publicIp(), bapo ? publicIpv6() : null]);
-    if ((now && now !== hosted.info.publicIp) || (now6 || null) !== (hosted.info.ipv6 || null)) {
+    const now = await publicIp();
+    if (now && now !== hosted.info.publicIp) {
       console.log("[servidor] IP público mudou: reiniciando o servidor");
       await stopHosting(true); const i = await startHosting({ password, port, rtcPort });
       win?.webContents.send("host:changed", i);
-    } else {
-      const d = await duckUpdate(hosted.info, false);
-      if (d && JSON.stringify(d) !== JSON.stringify(hosted.info.duck)) { hosted.info.duck = d; hosted.info.address = inviteAddress(hosted.info); win?.webContents.send("host:changed", hosted.info); }
     }
   }, 5 * 60 * 1000);
   return info;
 }
-// Salvar/testar o DuckDNS (Configurações). Hospedando: atualiza já e devolve o novo convite.
-ipcMain.handle("host:duck", async (_e, { domain, token }) => {
-  writeSettings({ ...readSettings(), duckDomain: duckName(domain), duckToken: String(token || "").trim() });
-  duckLast = "";
-  if (!duckName(domain) || !token) {
-    if (hosted) { hosted.info.duck = null; hosted.info.address = inviteAddress(hosted.info); win?.webContents.send("host:changed", hosted.info); }
-    return { cleared: true };
-  }
-  let info = hosted?.info;
-  if (!info) {   // sem hospedar: descobre a rede só para o teste
-    const [pub, ipv6] = await Promise.all([publicIp(), publicIpv6()]);
-    info = { publicIp: pub, ipv6, ...(await detectNat(pub, !HOST_TEST && await upnpWanIp() != null)) };
-  }
-  const d = await duckUpdate(info, true);
-  if (hosted) { hosted.info.duck = d; hosted.info.address = inviteAddress(hosted.info); win?.webContents.send("host:changed", hosted.info); }
-  return { ...d, nat: info.nat, hasIpv6: !!info.ipv6 };
-});
 async function stopHosting(keepEnabled) {
   clearInterval(ipWatch);
   if (!hosted) return;
@@ -576,16 +513,24 @@ function setupUpdater() {
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = app.isPackaged;
   autoUpdater.disableWebInstaller = true;
+  autoUpdater.fullChangelog = true;   // notas de todas as versões entre a atual e a nova
   autoUpdater.logger = { info: (m) => console.log("[update]", m), warn: (m) => console.warn("[update]", m), error: (m) => console.error("[update]", m), debug() {} };
   autoUpdater.on("checking-for-update", () => sendUpdate({ state: "checking" }));
   autoUpdater.on("update-not-available", () => sendUpdate({ state: "uptodate", checkedAt: Date.now() }));
-  autoUpdater.on("update-available", (i) => sendUpdate({ state: "downloading", version: i.version, percent: 0 }));
+  autoUpdater.on("update-available", (i) => sendUpdate({ state: "downloading", version: i.version, percent: 0, notes: releaseNotesFor(i) }));
   autoUpdater.on("download-progress", (p) => sendUpdate({ state: "downloading", percent: Math.round(p.percent) }));
-  autoUpdater.on("update-downloaded", (i) => { sendUpdate({ state: "ready", version: i.version }); notifyUpdateReady(i.version); });
+  autoUpdater.on("update-downloaded", (i) => { sendUpdate({ state: "ready", version: i.version, notes: releaseNotesFor(i) }); notifyUpdateReady(i.version); });
   autoUpdater.on("error", (e) => sendUpdate({ state: "error", error: String(e?.message || e).split("\n")[0] }));
   const check = () => autoUpdater.checkForUpdates().catch(e => console.warn("[update]", e.message));
   setTimeout(check, 5000);
   setInterval(check, 30 * 60 * 1000);
+}
+// Guarda as notas junto da versão baixada: depois de instalar, a versão nova mostra as próprias novidades
+function releaseNotesFor(i) {
+  const list = parseReleaseNotes(i.releaseNotes, i.version);
+  if (list.length && JSON.stringify(readSettings().updateNotes) !== JSON.stringify({ version: i.version, list }))
+    writeSettings({ ...readSettings(), updateNotes: { version: i.version, list } });
+  return list;
 }
 app.whenReady().then(setupUpdater);
 ipcMain.handle("update:status", () => updateState);
@@ -661,6 +606,49 @@ async function installUpdate() {
   setImmediate(() => autoUpdater.quitAndInstall(true, true));   // instala em silêncio
   return true;
 }
+// ---- Novidades (notas da versão)
+// O atualizador traz as notas da release (GitHub: HTML; feed de teste: texto/markdown do latest.yml). Viram
+// tópicos curtos { t: título, d: detalhe } para o menu da bandeja e para o painel discreto da interface.
+const decodeHtml = (s) => s.replace(/<[^>]+>/g, "").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+  .replace(/&#(\d+);/g, (_m, n) => String.fromCharCode(+n)).replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+function noteTopics(text) {
+  text = String(text || "");
+  const raw = /<li[\s>]/i.test(text)
+    ? [...text.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)].map(m => { const b = m[1].match(/^\s*<strong>([\s\S]*?)<\/strong>([\s\S]*)$/i); return b ? [decodeHtml(b[1]), decodeHtml(b[2])] : ["", decodeHtml(m[1])]; })
+    : text.split(/\r?\n/).filter(l => /^\s*[-*]\s+/.test(l)).map(l => { l = l.replace(/^\s*[-*]\s+/, ""); const b = l.match(/^\*\*(.+?)\*\*\s*(.*)$/); return b ? [b[1], b[2]] : ["", l]; });
+  return raw.map(([t, d]) => {
+    t = t.replace(/[:：.]\s*$/, "").trim(); d = d.replace(/^[:：]\s*/, "").replace(/\*\*/g, "").trim();
+    if (!t) { const i = d.search(/[.:]\s/); t = i > 0 && i < 60 ? d.slice(0, i) : d.slice(0, 60); d = i > 0 && i < 60 ? d.slice(i + 1).trim() : d.slice(60).trim(); }
+    return { t, d: d ? d[0].toUpperCase() + d.slice(1) : "" };
+  }).filter(x => x.t).slice(0, 12);
+}
+// releaseNotes do electron-updater: texto (só a última) ou lista { version, note } (fullChangelog, versões puladas)
+function parseReleaseNotes(rn, version) {
+  const list = Array.isArray(rn) ? rn.map(x => ({ version: x.version, items: noteTopics(x.note) })) : [{ version, items: noteTopics(rn) }];
+  return list.filter(x => x.items.length);
+}
+const verNum = (v) => String(v || "0").split(/[.-]/).slice(0, 3).map(n => +n || 0).reduce((a, n) => a * 1000 + n, 0);
+// Notas da versão que está rodando: as guardadas quando ela foi baixada ou, se veio de uma versão sem isso,
+// as da release no GitHub (TRANSMITADA_NOTES_URL troca por um arquivo de teste com { body }).
+let currentNotes;
+async function getCurrentNotes() {
+  const v = app.getVersion(), s = readSettings();
+  if (currentNotes !== undefined) return currentNotes;
+  const saved = [s.updateNotes, s.currentNotes].find(n => n && n.version === v && Array.isArray(n.list));
+  if (saved) return (currentNotes = { version: v, list: saved.list.filter(x => verNum(x.version) <= verNum(v)) });
+  const url = process.env.TRANSMITADA_NOTES_URL || (app.isPackaged ? `https://api.github.com/repos/WilzoZiza/transmitada/releases/tags/v${v}` : "");
+  if (!url) return (currentNotes = null);
+  try {
+    const r = await fetch(url, { headers: { accept: "application/vnd.github+json" }, signal: AbortSignal.timeout(8000) });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const items = noteTopics((await r.json()).body);
+    currentNotes = items.length ? { version: v, list: [{ version: v, items }] } : null;
+    if (currentNotes) writeSettings({ ...readSettings(), currentNotes });
+    console.log("novidades da versão", v, currentNotes ? `${items.length} tópicos` : "sem tópicos");
+  } catch (e) { console.warn("novidades da versão", v, "indisponíveis:", e.message); return null; }   // tenta de novo depois
+  return currentNotes;
+}
+ipcMain.handle("notes:current", () => getCurrentNotes());
 // Depuração: print da janela sob demanda (só com TRANSMITADA_SHOT)
 ipcMain.handle("debug:shot", async (_e, name) => {
   if (!process.env.TRANSMITADA_SHOT || !win) return false;
