@@ -14,6 +14,10 @@ resolução nativa até ~120 fps, servidor próprio (SFU) e atualização autom�
 - **Sem microfone**: o app é só transmissão de tela + áudio dos apps. Não adicionar captura de microfone.
 - Mostrar prévias/prints antes de mudanças visuais grandes.
 
+## Gestão de Contexto
+- Uma tarefa por sessão. Se existir um arquivo `HANDOFF.md` na raiz do projeto, leia-o antes de iniciar qualquer tarefa e apague-o ou atualize-o quando a tarefa for concluída.
+- Sempre que o contexto ultrapassar 50% ou concluirmos uma etapa grande, avise-me para rodar `/handoff` e `/clear` (e depois `/resumeho` na sessão nova).
+
 ## Estrutura
 | Pasta | O que é |
 |---|---|
@@ -72,3 +76,4 @@ Modos: `host`, `viewer`, `restart` (parar/iniciar/trocar codec), `alter` (altera
   `lib/utils.ts` e para a ponte `lib/lucide-phosphor.tsx` (ícones Phosphor).
 - Atualização: o instalador assistido não reabre o app no modo silencioso; um "relançador" no `main.js` faz isso.
 - Servidor: faixas por espaço (`v0`..`v3`, `audio`); consumo incremental com compatibilidade para versões antigas.
+

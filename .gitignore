@@ -1,4 +1,5 @@
 .claude/
+HANDOFF.md
 __pycache__/
 app/dist/
 app/embedded-server.js
