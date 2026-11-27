@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld("transmitada", {
   updateStatus: () => ipcRenderer.invoke("update:status"),
   updateCheck: () => ipcRenderer.invoke("update:check"),
   updateInstall: () => ipcRenderer.invoke("update:install"),
+  updateDownload: () => ipcRenderer.invoke("update:download"),
   onUpdate: (fn) => ipcRenderer.on("update:status", (_e, s) => fn(s)),
   onUpdateInstallRequest: (fn) => ipcRenderer.on("update:install-request", () => fn()),
   notesCurrent: () => ipcRenderer.invoke("notes:current"),
@@ -43,6 +44,7 @@ contextBridge.exposeInMainWorld("transmitada", {
 
   hostStart: (opts) => ipcRenderer.invoke("host:start", opts),
   hostStop: () => ipcRenderer.invoke("host:stop"),
+  hostPassword: (password) => ipcRenderer.invoke("host:password", password),
   hostStatus: () => ipcRenderer.invoke("host:status"),
   onHostChanged: (fn) => ipcRenderer.on("host:changed", (_e, d) => fn(d)),
   copy: (text) => ipcRenderer.invoke("clipboard:write", text),

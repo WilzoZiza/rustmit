@@ -3,10 +3,11 @@ import { T, log, sleep } from "./util";
 import { get, set, allTiles } from "./store";
 import { L, startLive, stopLive, changeSource, addSource, removeSource } from "./live";
 import { watchLive, setTileOn, toggleSolo, closeLive, setPersonVolume } from "./watch";
-import { openPicker, openNotes, doLogin, switchRoom } from "./session";
+import { openPicker, openNotes, doLogin, switchRoom, changeHostPassword } from "./session";
 import { conn } from "./conn";
 import { S, saveSettings } from "./settings";
 import { avatarFromFile, setAvatar } from "./avatar";
+import { savedRooms } from "./rooms";
 
 const screens = async () => { const srcs = await T.getSources(); return { srcs, screens: srcs.filter((s: any) => s.type === "screen") }; };
 const firstLive = async () => { while (!get().lives.length) await sleep(500); return get().lives[0]; };
@@ -141,11 +142,36 @@ export async function runAutotest(kind: string) {
       log("SETTINGS tema:", S().theme, S().custom?.name, S().custom?.go);
     } else if (kind === "home") {
       await sleep(2500); await T.shot("home");
+    } else if (kind === "update") {
+      // Atualização sem baixar sozinha (TRANSMITADA_UPDATE_URL): aparece "disponível", nada baixa até clicar em
+      // "Baixar"; o "Baixar" procura de novo e baixa a mais recente (o feed de teste pode trocar de versão)
+      for (let i = 0; i < 60 && get().update.state !== "available"; i++) await sleep(500);
+      log("UPDATE aviso:", get().update.state, get().update.version);
+      await sleep(4000); await T.shot("update-available");
+      log("UPDATE depois de 4s sem clicar:", get().update.state, get().update.version);
+      const btn = [...document.querySelectorAll("button")].find(b => b.textContent?.trim() === "Baixar") as HTMLElement | undefined;
+      log("UPDATE botão Baixar:", !!btn); btn?.click();
+      for (let i = 0; i < 60 && get().update.state !== "ready"; i++) await sleep(500);
+      log("UPDATE baixada:", get().update.state, get().update.version);
+      await sleep(800); await T.shot("update-ready");
+    } else if (kind === "hostpass") {
+      // Trocar a senha do servidor hospedado (rodar um "viewer" com a senha antiga junto: ele precisa cair)
+      await sleep(6000);
+      const old = get().host?.password;
+      log("HOSTPASS antes:", get().host?.port, "usuários", get().users.length);
+      (document.querySelector("[title='Mudar a senha do servidor']") as HTMLElement | null)?.click();
+      await sleep(900); await T.shot("hostpass-popover");
+      const ok = await changeHostPassword("senha-nova-" + Math.random().toString(36).slice(2, 6));
+      log("HOSTPASS trocou:", ok, "senha mudou:", get().host?.password !== old, "conectado:", get().connected, "porta", get().host?.port);
+      await sleep(8000);
+      log("HOSTPASS depois:", "usuários", get().users.length, JSON.stringify(get().users.map((u: any) => u.nick || u)));
+      await T.shot("hostpass-after");
     } else if (kind === "rooms") {
       // Seletor de salas + novidades. Começa na tela inicial (sem entrar). Salas: TRANSMITADA_SERVER (ativa),
       // a mesma porta + 100 (ativa, rodar um 2º servidor) e + 200 (desligada). Depois testa a troca de sala.
       const [host, port] = String(get().appInfo.autotestServer).split(":"), pass = get().appInfo.autotestPassword;
       const mk = (p: number) => ({ server: `${host}:${p}`, password: pass, last: Date.now() });
+      log("ROOMS salvas antes (perfil com settings.server da versão antiga):", JSON.stringify(savedRooms().map(r => r.server)));
       await saveSettings({ nick: "salas-" + Math.random().toString(36).slice(2, 5), rooms: [mk(+port), mk(+port + 100), mk(+port + 200), { ...mk(+port + 100), server: `localhost:${+port + 100}`, password: "errada" }] });
       set({ screen: "loading" }); await sleep(50); set({ screen: "login" });
       await sleep(5500);
@@ -158,7 +184,8 @@ export async function runAutotest(kind: string) {
       await sleep(3000);
       (document.querySelector("[aria-label='Trocar de sala']") as HTMLElement | null)?.click();
       await sleep(2500); await T.shot("rooms-switcher");
-      log("ROOMS no app:", document.querySelectorAll("[data-slot='popover-content'] [role='button']").length, "outra(s) sala(s) ativa(s)");
+      log("ROOMS no app:", document.querySelectorAll("[data-slot='popover-content'] [role='button']").length, "outra(s) sala(s) ativa(s);",
+        "sala atual no topo:", document.querySelector("[data-slot='popover-content']")?.textContent?.includes("conectado"));
       const other = get().rooms.find(r => r.status === "on" && r.server.endsWith(":" + (+port + 100)) && !r.needPass);
       if (other) { await switchRoom(other); await sleep(2500); log("ROOMS trocou para", conn.url, "conectado:", get().connected); }
       // novidades de uma atualização baixada (TRANSMITADA_UPDATE_URL com um latest.yml de teste)

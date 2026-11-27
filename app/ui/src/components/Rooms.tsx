@@ -17,11 +17,14 @@ function summary(users: string[], lives: { nick: string }[]) {
   return `${users.length} online · ${users.length > 2 ? `${names} e mais ${users.length - 2}` : names}`;
 }
 
-export function RoomRow({ room, onPick, busy }: { room: RoomStatus; onPick: (r: RoomStatus) => void; busy?: boolean }) {
+export function RoomRow({ room, onPick, busy, current }: { room: RoomStatus; onPick: (r: RoomStatus) => void; busy?: boolean; current?: boolean }) {
   const lives = room.lives || [];
+  if (current) busy = false;
+  const pick = () => !busy && !current && onPick(room);
   return (
-    <div role="button" tabIndex={0} onClick={() => !busy && onPick(room)} onKeyDown={e => e.key === "Enter" && !busy && onPick(room)}
-      className={cn("chamfer-sm group/room flex cursor-pointer items-center gap-2.5 rounded-lg border bg-card/40 p-2 text-left transition-colors hover:border-primary/60 hover:bg-card/80",
+    <div role={current ? undefined : "button"} tabIndex={current ? undefined : 0} onClick={pick} onKeyDown={e => e.key === "Enter" && pick()}
+      className={cn("chamfer-sm group/room flex items-center gap-2.5 rounded-lg border bg-card/40 p-2 text-left transition-colors",
+        current ? "border-primary/50 bg-primary/10" : "cursor-pointer hover:border-primary/60 hover:bg-card/80",
         busy && "pointer-events-none opacity-60")}>
       <div className="flex shrink-0 -space-x-2">
         {(room.users?.length ? room.users.slice(0, 3) : ["?"]).map((n, i) => (
@@ -33,6 +36,7 @@ export function RoomRow({ room, onPick, busy }: { room: RoomStatus; onPick: (r: 
         <div className="flex items-center gap-1.5">
           <span className="truncate text-sm font-semibold">{roomLabel(room)}</span>
           {lives.length > 0 && <LiveBadge small />}
+          {current && <span className="ml-auto shrink-0 rounded bg-success/15 px-1.5 text-[10px] font-semibold text-success">conectado</span>}
         </div>
         <div className="truncate text-[11px] text-muted-foreground">
           {room.needPass ? <span className="inline-flex items-center gap-1"><Lock size={11} /> {room.password ? "senha mudou: digite de novo" : "digite a senha para entrar"}</span>
@@ -40,7 +44,7 @@ export function RoomRow({ room, onPick, busy }: { room: RoomStatus; onPick: (r: 
             : "sala ativa"}
         </div>
       </div>
-      {busy ? <CircleNotch size={16} className="animate-spin text-muted-foreground" /> : (
+      {current ? null : busy ? <CircleNotch size={16} className="animate-spin text-muted-foreground" /> : (
         <IconBtn icon={X} label="Esquecer esta sala" size={14} className="size-7 opacity-0 group-hover/room:opacity-100 focus-visible:opacity-100"
           onClick={e => { e.stopPropagation(); forgetRoom(room.server); }} />
       )}
@@ -76,9 +80,10 @@ export function RoomSwitcher() {
   React.useEffect(() => (open ? watchRooms() : undefined), [open]);
   React.useEffect(() => { refreshRooms(); }, []);   // uma espiada ao entrar, para o botão saber se há outras
   const current = host ? "" : roomUrl(conn.url || "");
+  const here = current ? rooms.find(r => r.url === current) : undefined;   // a sala em que você está (no topo)
   const on = activeRooms(rooms, current);
   const checking = rooms.some(r => r.status === "checking");
-  if (!rooms.filter(r => r.url !== current).length) return null;   // nenhuma outra sala salva
+  if (!rooms.length) return null;   // nenhuma sala salva
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
@@ -90,10 +95,11 @@ export function RoomSwitcher() {
       </PopoverTrigger>
       <PopoverContent side="top" align="end" className="chamfer flex w-[320px] flex-col gap-2 bg-popover/[.97] p-3 shadow-2xl backdrop-blur-xl">
         <div className="flex items-center gap-1.5 text-sm font-semibold">
-          <DoorOpen size={16} className="text-primary" /> Outras salas ativas
+          <DoorOpen size={16} className="text-primary" /> Salas
           {checking && <CircleNotch size={12} className="animate-spin text-muted-foreground" />}
         </div>
         <div className="-mr-1 flex max-h-[300px] flex-col gap-1.5 overflow-y-auto pr-1">
+          {here && <RoomRow room={here} current onPick={() => {}} />}
           {on.map(r => <RoomRow key={r.url} room={r} onPick={x => { setOpen(false); switchRoom(x); }} />)}
         </div>
         {!on.length && <p className="text-xs text-muted-foreground">{checking ? "Procurando…" : "Nenhuma outra sala em que você já entrou está de pé agora."}</p>}

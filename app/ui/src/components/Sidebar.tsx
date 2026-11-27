@@ -1,12 +1,14 @@
 import * as React from "react";
-import { Broadcast, RadioButton, UsersThree, Eye, GearSix, SignOut, HardDrives, Copy, Power, ArrowCircleUp, CircleNotch, Monitor, Plus, PencilSimple } from "@phosphor-icons/react";
+import { Broadcast, RadioButton, UsersThree, Eye, GearSix, SignOut, HardDrives, Copy, Power, ArrowCircleUp, CircleNotch, Monitor, Plus, PencilSimple, X, Key } from "@phosphor-icons/react";
 import { useApp, set, type HostInfo } from "@/core/store";
-import { openPicker, copyInvite, stopHosting, logout, installUpdate } from "@/core/session";
+import { openPicker, copyInvite, stopHosting, logout, installUpdate, downloadUpdate, dismissUpdate, changeHostPassword } from "@/core/session";
 import { watchLive, canMulti } from "@/core/watch";
 import { chooseAvatar } from "@/core/avatar";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Input } from "@/components/ui/input";
 import { IconBtn, Avatar, LiveBadge, SectionTitle } from "./bits";
 import { NotesPopover, VersionNotes } from "./Notes";
 import { RoomSwitcher } from "./Rooms";
@@ -18,7 +20,8 @@ export function Sidebar() {
   // clicar numa transmissão já aberta só volta para o player (não fecha as outras)
   const open = (l: (typeof lives)[number]) => (watched.has(l.id) ? set({ panel: "watch" }) : watchLive(l));
   const nick = useApp(s => s.nick), connected = useApp(s => s.connected), host = useApp(s => s.host), panel = useApp(s => s.panel);
-  const update = useApp(s => s.update);
+  const update = useApp(s => s.update), updateDismissed = useApp(s => s.updateDismissed);
+  const showAvailable = update.state === "available" && updateDismissed !== update.version;
   const others = lives.filter(l => !(live && l.id === live.liveId));
   const mine = live && lives.find(l => l.id === live.liveId);
 
@@ -30,11 +33,12 @@ export function Sidebar() {
         <VersionNotes className="mt-1" />
       </div>
 
-      {(update.state === "downloading" || update.state === "ready" || update.state === "installing") && (
+      {(showAvailable || update.state === "downloading" || update.state === "ready" || update.state === "installing") && (
         <div className="chamfer-sm glass mb-3 flex items-center gap-2 rounded-lg border border-primary/60 px-3 py-2 text-xs">
-          {update.state === "ready" ? <ArrowCircleUp size={18} weight="fill" className="text-primary" /> : <CircleNotch size={16} className="animate-spin" />}
+          {update.state === "ready" || update.state === "available" ? <ArrowCircleUp size={18} weight="fill" className="text-primary" /> : <CircleNotch size={16} className="animate-spin" />}
           <span className="flex min-w-0 flex-1 flex-col">
-            <span>{update.state === "ready" ? `Versão ${update.version} pronta` : update.state === "installing" ? "Instalando… o app reabre sozinho" : `Baixando ${update.version || ""}… ${update.percent || 0}%`}</span>
+            <span>{update.state === "ready" ? `Versão ${update.version} pronta` : update.state === "available" ? `Versão ${update.version} disponível`
+              : update.state === "installing" ? "Instalando… o app reabre sozinho" : `Baixando ${update.version || ""}… ${update.percent || 0}%`}</span>
             {!!update.notes?.length && update.state !== "installing" && (
               <NotesPopover which="update" title={`O que muda na ${update.version}`} list={update.notes} side="right">
                 <button type="button" className="self-start text-[11px] text-primary underline-offset-2 hover:underline">O que muda</button>
@@ -42,6 +46,10 @@ export function Sidebar() {
             )}
           </span>
           {update.state === "ready" && <Button size="sm" className="chamfer-sm h-7 px-2" onClick={installUpdate}>Reiniciar</Button>}
+          {update.state === "available" && <>
+            <Button size="sm" className="chamfer-sm h-7 px-2" onClick={downloadUpdate}>Baixar</Button>
+            <IconBtn icon={X} label="Agora não" size={14} className="-mr-1 size-6" onClick={dismissUpdate} />
+          </>}
         </div>
       )}
 
@@ -68,7 +76,10 @@ export function Sidebar() {
           </div>
           <code className="select-text break-all text-xs text-muted-foreground">{host.address || `${host.publicIp || "?"}:${host.port}`}</code>
           <HostNetworkNotes host={host} />
-          <Button size="sm" variant="secondary" className="chamfer-sm" onClick={copyInvite}><Copy /> Copiar convite</Button>
+          <div className="flex gap-1.5">
+            <Button size="sm" variant="secondary" className="chamfer-sm flex-1" onClick={copyInvite}><Copy /> Copiar convite</Button>
+            <HostPassword current={host.password || ""} />
+          </div>
         </div>
       )}
 
@@ -133,6 +144,38 @@ export function Sidebar() {
 }
 
 // Avisos da rede de quem hospeda: portas e firewall
+// Trocar a senha do seu servidor (reinicia o servidor: todos caem)
+function HostPassword({ current }: { current: string }) {
+  const [open, setOpen] = React.useState(false), [pw, setPw] = React.useState(current), [busy, setBusy] = React.useState(false);
+  React.useEffect(() => { if (open) setPw(current); }, [open, current]);
+  const ok = pw.trim().length >= 4 && !/\s/.test(pw.trim()) && pw.trim() !== current;
+  const save = async () => {
+    if (!ok || busy) return;
+    setBusy(true);
+    const done = await changeHostPassword(pw);
+    setBusy(false);
+    if (done) setOpen(false);
+  };
+  return (
+    <Popover open={open} onOpenChange={o => !busy && setOpen(o)}>
+      <PopoverTrigger asChild>
+        <Button size="sm" variant="secondary" className="chamfer-sm px-2.5" title="Mudar a senha do servidor"><Key /> Senha</Button>
+      </PopoverTrigger>
+      <PopoverContent side="right" align="end" className="chamfer flex w-[280px] flex-col gap-2 bg-popover/[.97] p-3 shadow-2xl backdrop-blur-xl">
+        <div className="flex items-center gap-1.5 text-sm font-semibold"><Key size={16} className="text-primary" /> Senha do servidor</div>
+        <Input value={pw} autoFocus spellCheck={false} disabled={busy} className="font-mono"
+          onChange={e => setPw(e.target.value)} onKeyDown={e => e.key === "Enter" && save()} />
+        <p className="text-[11px] leading-snug text-muted-foreground">
+          Trocar reinicia o servidor: todo mundo cai (inclusive a sua transmissão) e só entra de novo com a senha nova.
+        </p>
+        <Button size="sm" className="chamfer-sm" disabled={!ok || busy} onClick={save}>
+          {busy ? <CircleNotch className="animate-spin" /> : <Key />} {busy ? "Reiniciando o servidor…" : "Trocar senha (todos caem)"}
+        </Button>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 function HostNetworkNotes({ host }: { host: HostInfo }) {
   const notes: string[] = [];
   if (!host.publicIp) notes.push("Não descobri seu IP público.");

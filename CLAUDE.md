@@ -51,7 +51,10 @@ Modos: `host`, `viewer`, `restart` (parar/iniciar/trocar codec), `alter` (altera
 (várias telas; `TRANSMITADA_SRC=4` no host completa 4 telas com janelas; o viewer testa as divisórias), `multilive`
 (assiste duas pessoas ao mesmo tempo: rodar dois `host` antes), `cursorview` (conta a seta no centro do vídeo recebido;
 rodar com um `host` e uma janela verde que esconde o cursor), `avatar` (rodar duas instâncias), `rooms` (começa na tela inicial; salas na porta do `TRANSMITADA_SERVER`, +100 ativa e
-+200 desligada; testa troca de sala e novidades: usar com `TRANSMITADA_UPDATE_URL` e `TRANSMITADA_NOTES_URL`), `theater`, `picker`, `livepicker`, `settings`, `themeedit`, `home`, `fpsbench`, `hostserver`.
++200 desligada; testa troca de sala e novidades: usar com `TRANSMITADA_UPDATE_URL` e `TRANSMITADA_NOTES_URL`),
+`update` (hospeda em teste e espera o aviso de versão nova, confere que nada baixa sozinho e clica em "Baixar": usar com
+`TRANSMITADA_UPDATE_URL` + `TRANSMITADA_HOST_TEST=1`), `hostpass` (hospeda e troca a senha; rodar um `viewer` com a senha
+antiga junto: ele precisa cair e não voltar), `theater`, `picker`, `livepicker`, `settings`, `themeedit`, `home`, `fpsbench`, `hostserver`.
 - `TRANSMITADA_SHOT=<pasta>` salva prints (`T.shot("nome")` no autotest). `TRANSMITADA_ANIM=1` abre uma janela de
   animação para medir fps. `TRANSMITADA_UPDATE_URL` aponta o atualizador para um feed de teste
   (funciona até sem empacotar: cache separado `transmitada-updater-teste` e instalação só simulada);
@@ -128,5 +131,13 @@ rodar com um `host` e uma janela verde que esconde o cursor), `avatar` (rodar du
   (`capture:sources`) e manda ao helper `targets w:<hwnd> r:<x>,<y>,<w>,<h>` (pixels físicos via `dipToScreenRect`). O
   helper só deixa a seta transparente se a janela em primeiro plano for uma janela transmitida ou estiver num monitor
   transmitido. Log: `[cursor] alvos:`, `jogo escondeu o cursor`, `seta devolvida`.
+- Atualizador (1.3.1+): `autoDownload = false`. Achou versão nova → estado `available` (cartão na barra lateral com
+  "Baixar"/"Agora não", aviso na interface, item "Baixar a versão X" na bandeja, notificação se a janela estiver
+  escondida). "Baixar" (`update:download`) procura de novo e baixa a mais recente; se saiu uma versão depois da já
+  baixada, `autoInstallOnAppQuit` desliga até baixar a nova. Baixada → `ready` e aviso pedindo para reiniciar.
+- Senha do servidor hospedado: `host:password` reinicia o servidor nas mesmas portas com a senha nova (todos caem, a
+  pedido do usuário); `changeHostPassword` (`session.ts`) entra de novo sozinho. Botão "Senha" no cartão "Seu servidor".
+- Seletor de salas: a sala atual aparece no topo marcada "conectado"; sem `settings.rooms`, o `settings.server` antigo
+  entra na lista (`savedRooms`).
 - Ícone do usuário: 96 px (corte no centro) em data URL em `settings.avatar`; vai no `login` e no `setAvatar`, e o
   servidor (feature `avatar`) repassa na lista `users`. O `Avatar` procura pelo apelido; servidor antigo = só você vê.

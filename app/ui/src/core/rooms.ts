@@ -11,7 +11,12 @@ export const roomUrl = (server: string) => serverUrl(server).toLowerCase();
 // "ws://1.2.3.4:7000" → "1.2.3.4:7000" (como a pessoa digitou o endereço)
 export const roomLabel = (r: { server: string }) => r.server.trim().replace(/^wss?:\/\//, "");
 
-export const savedRooms = (): SavedRoom[] => (Array.isArray(S().rooms) ? S().rooms : []);
+// Antes da 1.3.0 só existia o último servidor (settings.server): ele entra na lista até a primeira sala ser guardada
+export const savedRooms = (): SavedRoom[] => {
+  if (Array.isArray(S().rooms)) return S().rooms;
+  const old = String(S().server || "").trim();
+  return old && !isLocal(roomUrl(old)) ? [{ server: old, password: S().password || "", last: 0 }] : [];
+};
 
 // Depois de entrar num servidor: guarda (ou sobe para o topo) na lista. O servidor do próprio PC fica de fora.
 export async function rememberRoom(server: string, password: string) {

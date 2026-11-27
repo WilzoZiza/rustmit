@@ -1,5 +1,5 @@
 // Sessão: login, servidor hospedado, presença, seletor de tela, atualizações e atalho global.
-import { T, log, toast } from "./util";
+import { T, log, toast, dismissToast } from "./util";
 import { conn } from "./conn";
 import { get, set, setPicker, setWL, useApp, type Source, type RoomStatus } from "./store";
 import { loadSettings, saveSettings, S } from "./settings";
@@ -25,8 +25,8 @@ export async function init() {
     { label: "Novidades", onClick: () => openNotes("current") }), 800);
   if (s.lastVersion !== appInfo.version) saveSettings({ lastVersion: appInfo.version });
   T.onHostChanged((i: any) => setHost(i));
-  T.onUpdate((u: any) => set({ update: u }));
-  T.updateStatus().then((u: any) => set({ update: u }));
+  T.onUpdate((u: any) => onUpdateStatus(u));
+  T.updateStatus().then((u: any) => onUpdateStatus(u));
   // "Reiniciar e atualizar" pela bandeja ou pela notificação do Windows: mesmo caminho do botão da interface
   T.onUpdateInstallRequest?.(() => { log("atualização pedida pela bandeja/notificação"); installUpdate(); });
   T.onShortcut(() => { log("atalho global acionado"); shortcutToggle(); });
@@ -44,7 +44,7 @@ export async function init() {
   if (appInfo.autotest === "fpsbench") return runAutotest("fpsbench");
   const nick = s.nick || "";
   if (appInfo.autotest === "rooms") return runAutotest("rooms");   // começa na tela inicial
-  if (appInfo.autotest === "hostserver") return doHost("dono-" + Math.random().toString(36).slice(2, 5));
+  if (["hostserver", "hostpass", "update"].includes(appInfo.autotest)) return doHost("dono-" + Math.random().toString(36).slice(2, 5));
   if (appInfo.autotest) return doLogin(appInfo.autotestServer, appInfo.autotestPassword, appInfo.autotest + "-" + Math.random().toString(36).slice(2, 5), false);
   if (s.hostEnabled && s.autoLogin && nick) doHost(nick);
   else if (s.autoLogin && s.server && s.password && nick) doLogin(s.server, s.password, nick, true);
@@ -109,6 +109,40 @@ export async function switchRoom(room: RoomStatus) {
   if (get().host) { await T.hostStop(); set({ host: null }); await saveSettings({ hostEnabled: false }); }
   set({ watch: null, live: null, theater: false, connected: false, screen: "login" });
   await doLogin(room.server, room.password, nick, true);
+}
+// Trocar a senha do seu servidor: reinicia o servidor com a senha nova (todo mundo cai, inclusive o que você
+// transmite ou assiste) e você entra de novo sozinho. Os amigos precisam da senha nova (o convite já sai com ela).
+export async function changeHostPassword(password: string) {
+  password = password.trim();
+  if (password.length < 4 || /\s/.test(password)) { toast("A senha precisa ter pelo menos 4 caracteres, sem espaços.", 4000, "error"); return false; }
+  if (!get().host) return false;
+  if (password === get().host!.password) { toast("Essa já é a senha do servidor.", 3000); return false; }
+  const nick = get().nick || S().nick || "";
+  if (L) await stopLive();
+  if (watchingId()) leaveWatch();
+  conn.close();
+  set({ watch: null, live: null, theater: false, connected: false });
+  let info = await T.hostPassword(password);
+  if (info?.error || !info?.running) {
+    log("ERRO trocar senha do servidor", info?.error);
+    const st = await T.hostStatus();
+    if (!st?.running) {   // o servidor não voltou: volta para a tela inicial
+      set({ host: null, screen: "login", loginError: "Não consegui religar o servidor com a senha nova: " + (info?.error || "erro") });
+      return false;
+    }
+    toast(info?.error || "Não consegui trocar a senha.", 5000, "error");
+    info = st;   // continua com a senha antiga
+  }
+  try {
+    const r = await conn.open(`127.0.0.1:${info.port}`, info.password, nick);
+    setHost(info);
+    set({ screen: "app", connected: true, nick: conn.nick, lives: r.lives || [], users: r.users || [] });
+    if (info.password === password) toast("Senha trocada. Todos caíram: mande o convite novo para os amigos.", 8000, "success", { label: "Copiar convite", onClick: () => copyInvite() });
+    return true;
+  } catch (e: any) {
+    set({ host: null, screen: "login", loginError: "Não consegui entrar no servidor depois de trocar a senha: " + e.message });
+    return false;
+  }
 }
 export async function stopHosting() {
   if (L) await stopLive();
@@ -217,7 +251,26 @@ export function openNotes(which: "current" | "update" | null) {
   set({ notesOpen: which });
   if (which === "current" && S().notesSeen !== get().appInfo.version) saveSettings({ notesSeen: get().appInfo.version });
 }
-export async function checkUpdate() { set({ update: await T.updateCheck() }); }
+// Versão nova: avisa e espera a pessoa escolher baixar. Baixada a pedido dela, pede para reiniciar.
+let toastedAvailable = "";
+function onUpdateStatus(u: any) {
+  const prev = get().update;
+  set({ update: u });
+  if (u.state === "available" && u.version && toastedAvailable !== u.version && get().updateDismissed !== u.version) {
+    toastedAvailable = u.version;
+    toast(`Versão ${u.version} disponível.`, 12000, "info", { label: "Baixar", onClick: () => downloadUpdate() }, "update-available");
+  }
+  if (u.state !== "available") dismissToast("update-available");
+  if (u.state === "ready" && prev.state === "downloading") {   // só baixa quando a pessoa pede
+    toast(`Versão ${u.version} baixada. Reinicie para atualizar.`, 15000, "success", { label: "Reiniciar", onClick: () => installUpdate() });
+  }
+}
+export async function checkUpdate() { onUpdateStatus(await T.updateCheck()); }
+export async function downloadUpdate() {
+  set({ updateDismissed: "" });
+  onUpdateStatus(await T.updateDownload());
+}
+export function dismissUpdate() { set({ updateDismissed: get().update.version || "" }); dismissToast("update-available"); }
 export async function installUpdate() {
   const busy = [L && "sua transmissão", get().host && "o servidor (quem estiver conectado cai e volta sozinho)"].filter(Boolean);
   if (busy.length && !confirm(`Atualizar agora vai encerrar ${busy.join(" e ")} por alguns segundos. Continuar?`)) return;

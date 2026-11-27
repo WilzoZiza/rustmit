@@ -2,7 +2,7 @@ import * as React from "react";
 import { Keyboard, Palette, ArrowCircleUp, AppWindow, PencilSimple, Eraser, CircleNotch, CheckCircle, UserCircle, Cursor, ImageSquare, Trash } from "@phosphor-icons/react";
 import { useApp, set } from "@/core/store";
 import { saveSettings, S, editTheme, selectTheme } from "@/core/settings";
-import { applyShortcutSetting, checkUpdate, installUpdate } from "@/core/session";
+import { applyShortcutSetting, checkUpdate, installUpdate, downloadUpdate } from "@/core/session";
 import { THEMES, ACCENTS, CORNERS, currentTheme, applyAppearance } from "@/core/theme";
 import { T } from "@/core/util";
 import { chooseAvatar, setAvatar } from "@/core/avatar";
@@ -210,14 +210,16 @@ function UpdateSection() {
   const msg: Record<string, string> = {
     dev: "Atualização automática desligada nesta versão de teste.", checking: "Procurando atualização…",
     uptodate: `Você está na versão mais nova (${v}).`, downloading: `Baixando a versão ${u.version || ""}… ${u.percent || 0}%`,
-    ready: `Versão ${u.version} pronta para instalar.`, error: `Não consegui verificar agora (${u.error || "erro"}).`, idle: `Versão ${v}.`, installing: "Instalando…",
+    available: `Versão ${u.version} disponível.`, ready: `Versão ${u.version} baixada: reinicie para atualizar.`, error: `Não consegui verificar agora (${u.error || "erro"}).`, idle: `Versão ${v}.`, installing: "Instalando…",
   };
   return (
     <Section icon={ArrowCircleUp} title="Atualizações">
       <div className="flex items-center gap-2 text-sm">
         {u.state === "uptodate" ? <CheckCircle className="text-success" weight="fill" /> : u.state === "checking" || u.state === "downloading" ? <CircleNotch className="animate-spin" /> : null}
         <span className="flex-1">{msg[u.state] || ""}</span>
-        {u.state === "ready" ? <Button size="sm" onClick={installUpdate}>Reiniciar e atualizar</Button> : <Button size="sm" variant="secondary" onClick={checkUpdate}>Procurar agora</Button>}
+        {u.state === "ready" ? <Button size="sm" onClick={installUpdate}>Reiniciar e atualizar</Button>
+          : u.state === "available" ? <Button size="sm" onClick={downloadUpdate}>Baixar a {u.version}</Button>
+          : <Button size="sm" variant="secondary" disabled={u.state === "checking" || u.state === "downloading" || u.state === "installing"} onClick={checkUpdate}>Procurar agora</Button>}
       </div>
     </Section>
   );

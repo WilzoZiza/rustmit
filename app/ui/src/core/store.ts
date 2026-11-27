@@ -52,6 +52,7 @@ export type State = {
   settingsOpen: boolean;
   themeEditorOpen: boolean;
   update: UpdateState;
+  updateDismissed: string;   // versão disponível que a pessoa mandou esperar ("Agora não"), só nesta sessão
   // novidades da versão atual (depois de atualizar) e qual painel de novidades está aberto
   currentNotes: { version: string; list: NoteList } | null;
   rooms: RoomStatus[];
@@ -81,6 +82,7 @@ export const useApp = create<State>(() => ({
   settingsOpen: false,
   themeEditorOpen: false,
   update: { state: "idle" },
+  updateDismissed: "",
   currentNotes: null,
   rooms: [],
   notesOpen: null,

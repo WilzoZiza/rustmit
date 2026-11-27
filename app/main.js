@@ -120,10 +120,12 @@ app.on("before-quit", () => { quitting = true; });
 function quitApp() { quitting = true; app.quit(); }
 function trayMenu() {
   const t = trayState;
-  const upd = updateState.state === "ready" ? updateState.version : "";
+  const st = updateState.state;
+  const upd = st === "ready" || st === "available" ? updateState.version : "";
   return Menu.buildFromTemplate([
     { label: "Abrir o " + NAME, click: showWindow },
-    ...(upd ? [{ label: "Reiniciar e atualizar para " + upd, click: requestUpdateInstall }] : []),
+    ...(st === "ready" ? [{ label: "Reiniciar e atualizar para " + upd, click: requestUpdateInstall }] : []),
+    ...(st === "available" ? [{ label: "Baixar a versão " + upd, click: () => downloadUpdate() }] : []),
     ...(upd && updateState.notes?.length ? [{ label: "O que muda na " + upd, submenu: notesMenu(updateState.notes) }] : []),
     { type: "separator" },
     { label: t.live ? "Encerrar transmissão" : "Começar transmissão", enabled: t.app, click: () => win?.webContents.send("shortcut:fired") },
@@ -146,7 +148,8 @@ function updateTray() {
   if (!tray) return;
   const t = trayState;
   const status = t.live ? `ao vivo${t.viewers ? ` · ${t.viewers} assistindo` : ""}` : t.watching ? `assistindo ${t.watching}` : "";
-  const upd = updateState.state === "ready" ? `\nVersão ${updateState.version} pronta: menu → Reiniciar e atualizar` : "";
+  const upd = updateState.state === "ready" ? `\nVersão ${updateState.version} pronta: menu → Reiniciar e atualizar`
+    : updateState.state === "available" ? `\nVersão ${updateState.version} disponível: menu → Baixar` : "";
   tray.setToolTip((NAME + (status ? " — " + status : "") + upd).slice(0, 127));
   tray.setContextMenu(trayMenu());
 }
@@ -155,7 +158,7 @@ function createTray() {
     tray = new Tray(nativeImage.createFromPath(path.join(__dirname, "build", "icon.ico")));
     tray.on("click", showWindow);
     tray.on("double-click", showWindow);
-    tray.on("balloon-click", () => updateState.state === "ready" ? onUpdateNoticeClick() : showWindow());
+    tray.on("balloon-click", () => updateState.state === "ready" ? onUpdateNoticeClick() : showWindow());   // "disponível" só abre a janela
     updateTray();
   } catch (e) { console.warn("bandeja indisponível", e.message); }
 }
@@ -437,6 +440,20 @@ async function stopHosting(keepEnabled) {
 }
 ipcMain.handle("host:start", async (_e, opts) => { try { return await startHosting(opts); } catch (e) { console.error(e); return { error: e.message }; } });
 ipcMain.handle("host:stop", async () => { await stopHosting(false); return true; });
+// Trocar a senha do servidor hospedado: reinicia com a senha nova nas mesmas portas (todos caem e quem tiver a
+// senha nova entra de novo)
+ipcMain.handle("host:password", async (_e, password) => {
+  password = String(password || "").trim();
+  if (password.length < 4 || /\s/.test(password)) return { error: "A senha precisa ter pelo menos 4 caracteres, sem espaços." };
+  if (!hosted) return { error: "O servidor não está ligado." };
+  const { port, rtcPort } = hosted.info;
+  try {
+    await stopHosting(true);
+    const info = await startHosting({ password, port, rtcPort });
+    console.log("[servidor] senha trocada: servidor reiniciado");
+    return info;
+  } catch (e) { console.error(e); return { error: e.message }; }
+});
 ipcMain.handle("host:status", () => hosted ? hosted.info : { running: false });
 app.on("before-quit", (e) => {
   if (hosted) { e.preventDefault(); stopHosting(true).finally(() => app.exit(0)); }
@@ -485,17 +502,21 @@ app.on("will-quit", () => globalShortcut.unregisterAll());
 // Aviso do Windows (o app pode estar atrás do jogo)
 ipcMain.on("notify", (_e, { title, body }) => { try { const n = new Notification({ title, body, silent: false }); n.on("click", showWindow); n.show(); } catch {} });
 
-// ------------------------------------------------------------ Atualização automática (GitHub Releases)
-// Procura versão nova ao abrir e a cada 30 min, baixa em segundo plano e avisa a interface.
-// Instala ao fechar o app, ou na hora se a pessoa clicar em "Reiniciar e atualizar".
+// ------------------------------------------------------------ Atualização (GitHub Releases)
+// Procura versão nova ao abrir e a cada 30 min, mas NÃO baixa sozinha: avisa que existe uma versão nova e a
+// pessoa escolhe baixar. Ao baixar, procura de novo e sempre pega a mais recente (se uma versão antiga já
+// estava baixada e saiu outra, baixa a nova). Baixada, pede para reiniciar; se a pessoa não reiniciar, instala
+// ao fechar o app (só se a baixada ainda for a mais recente).
 const { autoUpdater } = require("electron-updater");
 let updateState = { state: "idle" };
+let downloadedVersion = "", fetchingLatest = false;
 function sendUpdate(s) {
-  const wasReady = updateState.state === "ready";
+  const before = updateState.state + updateState.version;
   updateState = { ...updateState, ...s };
   win?.webContents.send("update:status", updateState);
-  if (wasReady !== (updateState.state === "ready")) updateTray();   // o menu da bandeja só muda ao ficar pronta
+  if (before !== updateState.state + updateState.version) updateTray();   // menu da bandeja: disponível/pronta
 }
+const updateBusy = () => updateState.state === "downloading" || updateState.state === "installing" || fetchingLatest;
 function setupUpdater() {
   const isTestProfile = process.argv.some(a => a.startsWith("--profile="));
   // TRANSMITADA_UPDATE_URL: servidor de atualização de teste (liga o atualizador até em perfil de teste)
@@ -510,20 +531,50 @@ function setupUpdater() {
     autoUpdater.forceDevUpdateConfig = true;
     autoUpdater.updateConfigPath = cfg;
   }
-  autoUpdater.autoDownload = true;
-  autoUpdater.autoInstallOnAppQuit = app.isPackaged;
+  autoUpdater.autoDownload = false;          // só baixa quando a pessoa escolhe
+  autoUpdater.autoInstallOnAppQuit = false;  // liga ao terminar de baixar a mais recente
   autoUpdater.disableWebInstaller = true;
   autoUpdater.fullChangelog = true;   // notas de todas as versões entre a atual e a nova
   autoUpdater.logger = { info: (m) => console.log("[update]", m), warn: (m) => console.warn("[update]", m), error: (m) => console.error("[update]", m), debug() {} };
-  autoUpdater.on("checking-for-update", () => sendUpdate({ state: "checking" }));
+  autoUpdater.on("checking-for-update", () => { if (!fetchingLatest && updateState.state !== "ready") sendUpdate({ state: "checking" }); });
   autoUpdater.on("update-not-available", () => sendUpdate({ state: "uptodate", checkedAt: Date.now() }));
-  autoUpdater.on("update-available", (i) => sendUpdate({ state: "downloading", version: i.version, percent: 0, notes: releaseNotesFor(i) }));
+  autoUpdater.on("update-available", (i) => {
+    const notes = releaseNotesFor(i);
+    if (i.version === downloadedVersion) { sendUpdate({ state: "ready", version: i.version, notes }); return; }
+    // Saiu uma versão mais nova que a já baixada: a antiga não instala mais ao fechar
+    if (downloadedVersion) { console.log(`[update] ${i.version} saiu depois da ${downloadedVersion} baixada: vale a mais nova`); autoUpdater.autoInstallOnAppQuit = false; }
+    if (fetchingLatest) return;   // o "Baixar" continua daqui
+    console.log(`[update] versão ${i.version} disponível (esperando a pessoa escolher baixar)`);
+    sendUpdate({ state: "available", version: i.version, percent: 0, notes, checkedAt: Date.now() });
+    notifyUpdate(i.version, "available");
+  });
   autoUpdater.on("download-progress", (p) => sendUpdate({ state: "downloading", percent: Math.round(p.percent) }));
-  autoUpdater.on("update-downloaded", (i) => { sendUpdate({ state: "ready", version: i.version, notes: releaseNotesFor(i) }); notifyUpdateReady(i.version); });
-  autoUpdater.on("error", (e) => sendUpdate({ state: "error", error: String(e?.message || e).split("\n")[0] }));
-  const check = () => autoUpdater.checkForUpdates().catch(e => console.warn("[update]", e.message));
+  autoUpdater.on("update-downloaded", (i) => {
+    downloadedVersion = i.version;
+    autoUpdater.autoInstallOnAppQuit = app.isPackaged;
+    sendUpdate({ state: "ready", version: i.version, notes: releaseNotesFor(i) });
+    notifyUpdate(i.version, "ready");
+  });
+  autoUpdater.on("error", (e) => { fetchingLatest = false; sendUpdate({ state: "error", error: String(e?.message || e).split("\n")[0] }); });
+  const check = () => { if (!updateBusy()) autoUpdater.checkForUpdates().catch(e => console.warn("[update]", e.message)); };
   setTimeout(check, 5000);
   setInterval(check, 30 * 60 * 1000);
+}
+// "Baixar": procura de novo (para pegar a mais recente) e baixa essa
+async function downloadUpdate() {
+  if (updateState.state === "dev" || updateBusy()) return updateState;
+  fetchingLatest = true;
+  try {
+    const r = await autoUpdater.checkForUpdates();
+    const v = r?.updateInfo?.version;
+    if (!r || r.isUpdateAvailable === false || !v) { fetchingLatest = false; sendUpdate({ state: "uptodate", checkedAt: Date.now() }); return updateState; }
+    fetchingLatest = false;
+    if (v === downloadedVersion) { sendUpdate({ state: "ready", version: v }); return updateState; }
+    console.log(`[update] baixando a versão ${v} (a mais recente)`);
+    sendUpdate({ state: "downloading", version: v, percent: 0, notes: releaseNotesFor(r.updateInfo) });
+    await autoUpdater.downloadUpdate();
+  } catch (e) { fetchingLatest = false; sendUpdate({ state: "error", error: String(e?.message || e).split("\n")[0] }); }
+  return updateState;
 }
 // Guarda as notas junto da versão baixada: depois de instalar, a versão nova mostra as próprias novidades
 function releaseNotesFor(i) {
@@ -535,29 +586,33 @@ function releaseNotesFor(i) {
 app.whenReady().then(setupUpdater);
 ipcMain.handle("update:status", () => updateState);
 ipcMain.handle("update:check", async () => {
-  if (updateState.state === "dev") return updateState;
+  if (updateState.state === "dev" || updateBusy()) return updateState;
   try { await autoUpdater.checkForUpdates(); } catch (e) { sendUpdate({ state: "error", error: e.message }); }
   return updateState;
 });
-// Atualização pronta com a janela escondida na bandeja, minimizada ou sem foco: notificação do Windows (uma
-// vez por versão). Com a janela à vista e focada, o aviso da interface basta. Nada reinicia sozinho: o clique
-// segue o mesmo caminho do botão "Reiniciar" da interface e, transmitindo, só abre a janela.
+ipcMain.handle("update:download", () => downloadUpdate());
+// Versão nova disponível ou pronta com a janela escondida na bandeja, minimizada ou sem foco: notificação do
+// Windows (uma vez por versão e tipo). Com a janela à vista e focada, o aviso da interface basta. Nada baixa nem
+// reinicia sozinho: "disponível" só abre a janela; "pronta" segue o mesmo caminho do botão "Reiniciar" da
+// interface e, transmitindo, só abre a janela.
 let updateNotice = null;   // referência guardada: sem ela o clique na notificação pode se perder
-function notifyUpdateReady(version) {
-  if (readSettings().updateNotified === version) return;
+function notifyUpdate(version, kind) {
+  const key = kind === "ready" ? version : `disponivel:${version}`;
+  if (readSettings().updateNotified === key) return;
   const hidden = !win || !win.isVisible() || win.isMinimized();
-  if (!hidden && win.isFocused()) { console.log(`aviso de atualização: janela à vista e focada, só o aviso da interface (${version})`); return; }
-  writeSettings({ ...readSettings(), updateNotified: version });
+  if (!hidden && win.isFocused()) { console.log(`aviso de atualização: janela à vista e focada, só o aviso da interface (${kind} ${version})`); return; }
+  writeSettings({ ...readSettings(), updateNotified: key });
   const live = trayState.live;
-  const title = `${NAME} ${version} pronta`;
-  const body = live
-    ? "Você está transmitindo: nada reinicia sozinho. Quando terminar, clique em \"Reiniciar e atualizar\" no menu da bandeja ou no app."
+  const title = kind === "ready" ? `${NAME} ${version} pronta` : `${NAME} ${version} disponível`;
+  const body = kind === "available" ? "Tem uma versão nova. Clique para ver o que muda e baixar."
+    : live ? "Você está transmitindo: nada reinicia sozinho. Quando terminar, clique em \"Reiniciar e atualizar\" no menu da bandeja ou no app."
     : "Clique para reiniciar e atualizar.";
-  console.log(`aviso de atualização na bandeja: ${version} (${hidden ? "janela escondida/minimizada" : "janela sem foco"}${live ? ", transmitindo: só avisa" : ""})`);
+  const onClick = kind === "ready" ? onUpdateNoticeClick : showWindow;
+  console.log(`aviso de atualização na bandeja: ${kind} ${version} (${hidden ? "janela escondida/minimizada" : "janela sem foco"}${live ? ", transmitindo: só avisa" : ""})`);
   try {
     if (Notification.isSupported()) {
       const n = new Notification({ title, body });
-      n.on("click", onUpdateNoticeClick);
+      n.on("click", onClick);
       n.on("show", () => console.log("aviso de atualização: notificação exibida"));
       n.on("failed", (_e, err) => console.warn("aviso de atualização: notificação falhou", err));
       n.on("close", () => { if (updateNotice === n) updateNotice = null; });
@@ -566,7 +621,7 @@ function notifyUpdateReady(version) {
     } else if (tray) tray.displayBalloon({ title, content: body, iconType: "info" });
   } catch (e) { console.warn("aviso de atualização falhou", e.message); }
   // Teste: simula o clique na notificação
-  if (process.env.TRANSMITADA_UPDATE_AUTOCLICK) setTimeout(() => { console.log("aviso de atualização: clique simulado"); onUpdateNoticeClick(); }, 3000);
+  if (process.env.TRANSMITADA_UPDATE_AUTOCLICK) setTimeout(() => { console.log("aviso de atualização: clique simulado"); onClick(); }, 3000);
 }
 function onUpdateNoticeClick() {
   if (trayState.live) { console.log("aviso de atualização: transmitindo, só abre a janela"); showWindow(); return; }
