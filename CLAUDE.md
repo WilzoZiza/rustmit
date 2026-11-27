@@ -86,5 +86,8 @@ Modos: `host`, `viewer`, `restart` (parar/iniciar/trocar codec), `alter` (altera
 - Reconexão: só uma conexão que chegou a entrar pode disparar "close"/`reconnectLoop` (antes, cada tentativa que
   esgotava o tempo abria outro ciclo e o nome aparecia repetido). O servidor troca conexões repetidas da mesma
   instância (`cid`) ou, em versões antigas, do mesmo apelido + IP.
+- Bandeja: fechar a janela só a esconde (`closeToTray`, padrão ligado); a flag `quitting` precisa ser ligada antes de
+  qualquer saída de verdade (Sair, `before-quit`, `quitAndInstall`, `session-end`), senão a janela "foge" para a bandeja.
+  Para testar o X, mandar `WM_SYSCOMMAND/SC_CLOSE` para a janela: o `window.close()` da página pula o evento `close`.
 - Servidor: faixas por espaço (`v0`..`v3`, `audio`); consumo incremental com compatibilidade para versões antigas.
 

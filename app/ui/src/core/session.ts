@@ -1,7 +1,7 @@
 // Sessão: login, servidor hospedado, presença, seletor de tela, atualizações e atalho global.
 import { T, log, toast } from "./util";
 import { conn } from "./conn";
-import { get, set, setPicker, type Source } from "./store";
+import { get, set, setPicker, useApp, type Source } from "./store";
 import { loadSettings, saveSettings, S } from "./settings";
 import { applyAppearance } from "./theme";
 import { refreshAudioApps } from "./audio";
@@ -23,6 +23,15 @@ export async function init() {
   T.onUpdate((u: any) => set({ update: u }));
   T.updateStatus().then((u: any) => set({ update: u }));
   T.onShortcut(() => { log("atalho global acionado"); shortcutToggle(); });
+  // Bandeja do Windows: o menu e a dica do ícone mostram se está ao vivo ou assistindo
+  let lastTray = "";
+  const sendTray = () => {
+    const st = get();
+    const t = { app: st.screen === "app", live: !!st.live, viewers: st.live?.viewers.length || 0, watching: st.watch?.nick || "" };
+    const k = JSON.stringify(t);
+    if (k !== lastTray) { lastTray = k; T.trayState?.(t); }
+  };
+  useApp.subscribe(sendTray);
   set({ screen: "login" });
   if (appInfo.autotest === "fpsbench") return runAutotest("fpsbench");
   const nick = s.nick || "";

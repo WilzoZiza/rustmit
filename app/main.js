@@ -1,6 +1,6 @@
 // Transmitada — processo principal (Electron)
 "use strict";
-const { app, BrowserWindow, ipcMain, desktopCapturer, screen, MessageChannelMain, Menu, shell, clipboard, session, globalShortcut, Notification } = require("electron");
+const { app, BrowserWindow, ipcMain, desktopCapturer, screen, MessageChannelMain, Menu, shell, clipboard, session, globalShortcut, Notification, Tray, nativeImage } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const { spawn, execFile } = require("child_process");
@@ -75,6 +75,17 @@ function createWindow() {
     let n = 0;
     setInterval(async () => { if (!win) return; const img = await win.webContents.capturePage(); fs.writeFileSync(path.join(process.env.TRANSMITADA_SHOT, `shot-${n++ % 4}.png`), img.toPNG()); }, 4000);
   }
+  // Fechar a janela só a esconde na bandeja (a transmissão, o servidor e o player continuam); "Sair" fecha de vez
+  win.on("close", (e) => {
+    if (quitting || readSettings().closeToTray === false) return;
+    e.preventDefault();
+    win.hide();
+    if (!readSettings().trayHintShown) {
+      writeSettings({ ...readSettings(), trayHintShown: true });
+      try { new Notification({ title: "Transmitada", body: "Continuo aberto na bandeja, perto do relógio. Para fechar de vez, clique com o botão direito no ícone e escolha Sair." }).show(); } catch {}
+    }
+  });
+  win.on("session-end", () => { quitting = true; });
   win.on("closed", () => { stopAllCaptures(); win = null; });
   // Interface travou/caiu: recarrega (o servidor hospedado continua de pé no processo principal)
   win.webContents.on("render-process-gone", (_e, d) => {
@@ -91,9 +102,46 @@ function createWindow() {
   win.on("maximize", () => win.webContents.invalidate());
 }
 
-app.on("second-instance", () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+function showWindow() {
+  if (!win) return;
+  if (!win.isVisible()) win.show();
+  if (win.isMinimized()) win.restore();
+  win.focus();
+}
+app.on("second-instance", showWindow);
+
+// ------------------------------------------------------------ Bandeja do Windows
+let quitting = false, tray = null, trayState = { app: false, live: false, viewers: 0, watching: "" };
+app.on("before-quit", () => { quitting = true; });
+function quitApp() { quitting = true; app.quit(); }
+function trayMenu() {
+  const t = trayState;
+  return Menu.buildFromTemplate([
+    { label: "Abrir o Transmitada", click: showWindow },
+    { type: "separator" },
+    { label: t.live ? "Encerrar transmissão" : "Começar transmissão", enabled: t.app, click: () => win?.webContents.send("shortcut:fired") },
+    { type: "separator" },
+    { label: "Sair", click: quitApp },
+  ]);
+}
+function updateTray() {
+  if (!tray) return;
+  const t = trayState;
+  const status = t.live ? `ao vivo${t.viewers ? ` · ${t.viewers} assistindo` : ""}` : t.watching ? `assistindo ${t.watching}` : "";
+  tray.setToolTip(("Transmitada" + (status ? " — " + status : "")).slice(0, 127));
+  tray.setContextMenu(trayMenu());
+}
+function createTray() {
+  try {
+    tray = new Tray(nativeImage.createFromPath(path.join(__dirname, "build", "icon.ico")));
+    tray.on("click", showWindow);
+    tray.on("double-click", showWindow);
+    updateTray();
+  } catch (e) { console.warn("bandeja indisponível", e.message); }
+}
+ipcMain.on("tray:state", (_e, s) => { trayState = { ...trayState, ...s }; updateTray(); });
 if (process.platform === "win32") app.setAppUserModelId("br.transmitada.app");
-app.whenReady().then(() => { setupDisplayMedia(); createWindow(); if (process.env.TRANSMITADA_ANIM) createAnimWindow(); });
+app.whenReady().then(() => { setupDisplayMedia(); createWindow(); createTray(); if (process.env.TRANSMITADA_ANIM) createAnimWindow(); });
 app.on("window-all-closed", () => app.quit());
 
 // ------------------------------------------------------------ IPC básicos
@@ -343,7 +391,7 @@ function applyShortcut(accel) {
 ipcMain.handle("shortcut:set", (_e, accel) => applyShortcut(accel || null));
 app.on("will-quit", () => globalShortcut.unregisterAll());
 // Aviso do Windows (o app pode estar atrás do jogo)
-ipcMain.on("notify", (_e, { title, body }) => { try { new Notification({ title, body, silent: false }).show(); } catch {} });
+ipcMain.on("notify", (_e, { title, body }) => { try { const n = new Notification({ title, body, silent: false }); n.on("click", showWindow); n.show(); } catch {} });
 
 // ------------------------------------------------------------ Atualização automática (GitHub Releases)
 // Procura versão nova ao abrir e a cada 30 min, baixa em segundo plano e avisa a interface.
@@ -398,6 +446,7 @@ ipcMain.handle("update:install", async () => {
       { detached: true, stdio: "ignore", windowsHide: true }).unref();
     console.log("[update] relançador agendado");
   } catch (e) { console.warn("[update] relançador falhou", e.message); }
+  quitting = true;   // a janela não pode ir para a bandeja no meio da instalação
   setImmediate(() => autoUpdater.quitAndInstall(true, true));   // instala em silêncio
   return true;
 });

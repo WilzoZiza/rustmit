@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Keyboard, Palette, ArrowCircleUp, PencilSimple, Eraser, CircleNotch, CheckCircle } from "@phosphor-icons/react";
+import { Keyboard, Palette, ArrowCircleUp, AppWindow, PencilSimple, Eraser, CircleNotch, CheckCircle } from "@phosphor-icons/react";
 import { useApp, set } from "@/core/store";
 import { saveSettings, S, editTheme, selectTheme } from "@/core/settings";
 import { applyShortcutSetting, checkUpdate, installUpdate } from "@/core/session";
@@ -37,12 +37,24 @@ export function SettingsDialog() {
           <DialogDescription>Preferências deste computador.</DialogDescription>
         </DialogHeader>
         <div className="-mr-2 flex min-h-0 flex-col gap-4 overflow-y-auto pr-2">
+          <WindowSection />
           <ShortcutSection />
           <AppearanceSection />
           <UpdateSection />
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+// ---------- janela / bandeja ----------
+function WindowSection() {
+  const s = useApp(st => st.settings);
+  return (
+    <Section icon={AppWindow} title="Janela">
+      <Row label="Ao fechar a janela, continuar aberto na bandeja do Windows"><Switch checked={s.closeToTray !== false} onCheckedChange={v => saveSettings({ closeToTray: v })} /></Row>
+      <p className="text-xs text-muted-foreground">A transmissão, o servidor e o player continuam funcionando. Para abrir de novo, clique no ícone perto do relógio; para fechar de vez, clique com o botão direito nele e escolha Sair.</p>
+    </Section>
   );
 }
 
