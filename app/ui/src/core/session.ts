@@ -71,7 +71,7 @@ function setHost(i: any) {
   set({ host: i && i.running ? i : null });
   if (i && get().appInfo.autotest) log("HOSTINFO", JSON.stringify({ ...i, password: "***" }));
 }
-export const inviteText = (i = get().host!) => `Transmitada\nServidor: ${i.publicIp || i.lanIp}:${i.port}\nSenha: ${i.password}`;
+export const inviteText = (i = get().host!) => `Transmitada\nServidor: ${i.address || `${i.publicIp || i.lanIp}:${i.port}`}\nSenha: ${i.password}`;
 export async function copyInvite() { await T.copy(inviteText()); toast("Convite copiado! Cole no Discord/WhatsApp para os amigos.", 3500, "success"); }
 
 function enterApp(r: any) {

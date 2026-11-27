@@ -6,9 +6,15 @@ const fs = require("fs");
 const { spawn, execFile } = require("child_process");
 const os = require("os");
 
+const NAME = "Transmitada";
+const APP_ID = "br.transmitada.app";
+const DEFAULT_PORT = 7000, DEFAULT_RTC = 40000;
+// Modos escolhidos na tela inicial: "will" hospeda como sempre (IPv4 + UPnP); "bapo" é para internet com
+// CGNAT (descobre a rede, ouve também em IPv6 e mantém o endereço fixo do DuckDNS).
+
 // Perfis separados (permite abrir 2 instâncias para teste: --profile=teste)
 const profileArg = process.argv.find(a => a.startsWith("--profile="));
-if (profileArg) app.setPath("userData", path.join(app.getPath("appData"), "Transmitada-" + profileArg.split("=")[1]));
+if (profileArg) app.setPath("userData", path.join(app.getPath("appData"), NAME + "-" + profileArg.split("=")[1]));
 else if (!app.requestSingleInstanceLock()) { app.quit(); }
 
 // Qualidade máxima de captura/codificação
@@ -41,7 +47,7 @@ function setupFileLog() {
         try { logStream.write(`${new Date().toISOString()} ${level.toUpperCase()} ${a.map(x => x instanceof Error ? x.stack : typeof x === "string" ? x : JSON.stringify(x)).join(" ")}\n`); } catch {}
       };
     }
-    console.log(`==== Transmitada ${app.getVersion()} iniciado (Electron ${process.versions.electron}, ${os.release()})`);
+    console.log(`==== ${NAME} ${app.getVersion()} iniciado (Electron ${process.versions.electron}, ${os.release()})`);
   } catch {}
 }
 setupFileLog();
@@ -63,7 +69,7 @@ function createWindow() {
   Menu.setApplicationMenu(null);
   win = new BrowserWindow({
     width: 1280, height: 800, minWidth: 900, minHeight: 600,
-    backgroundColor: "#0a0612", title: "Transmitada", autoHideMenuBar: true, icon: path.join(__dirname, "build", "icon.ico"),
+    backgroundColor: "#0a0612", title: NAME, autoHideMenuBar: true, icon: path.join(__dirname, "build", "icon.ico"),
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false,
                       backgroundThrottling: false },
   });
@@ -82,7 +88,7 @@ function createWindow() {
     win.hide();
     if (!readSettings().trayHintShown) {
       writeSettings({ ...readSettings(), trayHintShown: true });
-      try { new Notification({ title: "Transmitada", body: "Continuo aberto na bandeja, perto do relógio. Para fechar de vez, clique com o botão direito no ícone e escolha Sair." }).show(); } catch {}
+      try { new Notification({ title: NAME, body: "Continuo aberto na bandeja, perto do relógio. Para fechar de vez, clique com o botão direito no ícone e escolha Sair." }).show(); } catch {}
     }
   });
   win.on("session-end", () => { quitting = true; });
@@ -117,7 +123,7 @@ function quitApp() { quitting = true; app.quit(); }
 function trayMenu() {
   const t = trayState;
   return Menu.buildFromTemplate([
-    { label: "Abrir o Transmitada", click: showWindow },
+    { label: "Abrir o " + NAME, click: showWindow },
     { type: "separator" },
     { label: t.live ? "Encerrar transmissão" : "Começar transmissão", enabled: t.app, click: () => win?.webContents.send("shortcut:fired") },
     { type: "separator" },
@@ -128,7 +134,7 @@ function updateTray() {
   if (!tray) return;
   const t = trayState;
   const status = t.live ? `ao vivo${t.viewers ? ` · ${t.viewers} assistindo` : ""}` : t.watching ? `assistindo ${t.watching}` : "";
-  tray.setToolTip(("Transmitada" + (status ? " — " + status : "")).slice(0, 127));
+  tray.setToolTip((NAME + (status ? " — " + status : "")).slice(0, 127));
   tray.setContextMenu(trayMenu());
 }
 function createTray() {
@@ -140,14 +146,14 @@ function createTray() {
   } catch (e) { console.warn("bandeja indisponível", e.message); }
 }
 ipcMain.on("tray:state", (_e, s) => { trayState = { ...trayState, ...s }; updateTray(); });
-if (process.platform === "win32") app.setAppUserModelId("br.transmitada.app");
+if (process.platform === "win32") app.setAppUserModelId(APP_ID);
 app.whenReady().then(() => { setupDisplayMedia(); createWindow(); createTray(); if (process.env.TRANSMITADA_ANIM) createAnimWindow(); });
 app.on("window-all-closed", () => app.quit());
 
 // ------------------------------------------------------------ IPC básicos
 ipcMain.handle("settings:get", () => readSettings());
 ipcMain.handle("settings:set", (_e, patch) => { const s = { ...readSettings(), ...patch }; writeSettings(s); return s; });
-ipcMain.handle("app:info", () => ({ version: app.getVersion(), pid: process.pid, autotest: process.env.TRANSMITADA_AUTOTEST || "",
+ipcMain.handle("app:info", () => ({ name: NAME, version: app.getVersion(), pid: process.pid, autotest: process.env.TRANSMITADA_AUTOTEST || "",
   autotestServer: process.env.TRANSMITADA_SERVER || "", autotestPassword: process.env.TRANSMITADA_PASSWORD || "", autotestSrc: process.env.TRANSMITADA_SRC || "screen" }));
 ipcMain.on("log", (_e, ...a) => console.log("[renderer]", ...a));
 ipcMain.handle("clipboard:write", (_e, text) => { clipboard.writeText(String(text)); return true; });
@@ -276,7 +282,7 @@ function ps(script, elevated) {
 }
 function hostPorts(port, rtcPort) { return [["TCP", port], ["TCP", rtcPort], ["UDP", rtcPort]]; }
 async function upnpMap(lan, port, rtcPort) {
-  const lines = hostPorts(port, rtcPort).map(([p, n]) => `try { $m.Remove(${n},'${p}') } catch {}; $m.Add(${n},'${p}',${n},'${lan}',$true,'Transmitada') | Out-Null`);
+  const lines = hostPorts(port, rtcPort).map(([p, n]) => `try { $m.Remove(${n},'${p}') } catch {}; $m.Add(${n},'${p}',${n},'${lan}',$true,'${NAME}') | Out-Null`);
   const r = await ps(`$n = New-Object -ComObject HNetCfg.NATUPnP; $m = $n.StaticPortMappingCollection; if ($m -eq $null) { 'sem-upnp'; exit }; ${lines.join("; ")}; 'ok'`);
   return r.out.endsWith("ok");
 }
@@ -284,6 +290,89 @@ async function upnpUnmap(port, rtcPort) {
   const lines = hostPorts(port, rtcPort).map(([p, n]) => `try { $m.Remove(${n},'${p}') } catch {}`);
   await ps(`$n = New-Object -ComObject HNetCfg.NATUPnP; $m = $n.StaticPortMappingCollection; if ($m -ne $null) { ${lines.join("; ")} }`);
 }
+// ---- CGNAT / NAT dupla
+// Com CGNAT o "IP público" é da operadora (dividido com outros clientes): o UPnP abre a porta só no
+// nosso roteador e ninguém de fora chega. Descobrimos comparando o IP que o roteador tem do lado de
+// fora (UPnP) com o IP que a internet vê. Sem UPnP, o tracert mostra se o caminho passa por 100.64.0.0/10.
+const ip4n = a => a.split(".").reduce((n, x) => n * 256 + +x, 0);
+const isIp4 = a => /^\d+\.\d+\.\d+\.\d+$/.test(a || "");
+const inNet = (a, base, bits) => isIp4(a) && Math.floor(ip4n(a) / 2 ** (32 - bits)) === Math.floor(ip4n(base) / 2 ** (32 - bits));
+const isCgnatIp = a => inNet(a, "100.64.0.0", 10);
+const isPrivateIp = a => inNet(a, "10.0.0.0", 8) || inNet(a, "172.16.0.0", 12) || inNet(a, "192.168.0.0", 16);
+async function upnpWanIp() {
+  const r = await ps(`$n = New-Object -ComObject HNetCfg.NATUPnP; $m = $n.StaticPortMappingCollection; if ($m -ne $null) { foreach ($x in $m) { if ($x.ExternalIPAddress) { $x.ExternalIPAddress; break } } }`);
+  return isIp4(r.out) ? r.out : null;
+}
+function tracertHops() {
+  return new Promise(res => execFile("tracert", ["-d", "-h", "3", "-w", "700", "1.1.1.1"], { windowsHide: true, timeout: 20000 }, (_e, out) => {
+    res(String(out || "").split(/\r?\n/).map(l => l.match(/^\s*\d+\s.*?(\d+\.\d+\.\d+\.\d+)\s*$/)).filter(Boolean).map(m => m[1]));
+  }));
+}
+// nat: "aberto" (IP público no roteador), "cgnat", "duplo" (roteador atrás de outro/modem), "desconhecido"
+async function detectNat(pub, upnpOk) {
+  const fake = process.env.TRANSMITADA_FAKE_WAN;   // teste: simula o IP externo do roteador
+  const wan = fake || (upnpOk ? await upnpWanIp() : null);
+  if (wan) {
+    if (pub && wan === pub) return { nat: "aberto", wanIp: wan };
+    if (isPrivateIp(wan)) return { nat: "duplo", wanIp: wan };
+    return { nat: "cgnat", wanIp: wan };   // 100.64.x.x ou outro IP público: há outra NAT no caminho
+  }
+  const hops = await tracertHops();
+  return { nat: hops.some(isCgnatIp) ? "cgnat" : "desconhecido", wanIp: null, hops };
+}
+
+// ---- IPv6: com CGNAT costuma ser a única porta de entrada (o IPv6 é público, sem NAT)
+function localIpv6s() {
+  const out = [];
+  for (const [name, list] of Object.entries(os.networkInterfaces()))
+    for (const i of list || [])
+      if (i.family === "IPv6" && !i.internal && /^[23]/i.test(i.address) && !/^2001:0?:|^2002:/i.test(i.address)
+        && !/vEthernet|VirtualBox|VMware|WSL|Hyper-V|Teredo|isatap/i.test(name)) out.push(i.address);
+  return out;
+}
+async function publicIpv6() {
+  if (process.env.TRANSMITADA_FAKE_IPV6) return process.env.TRANSMITADA_FAKE_IPV6;
+  const locals = localIpv6s();
+  if (!locals.length) return null;
+  let out = null;   // o Windows sai pelo endereço temporário; para receber, o fixo é melhor
+  try { const r = await fetch("https://api6.ipify.org", { signal: AbortSignal.timeout(6000) }); const t = (await r.text()).trim(); if (t.includes(":")) out = t; } catch {}
+  if (!out) return null;   // tem endereço mas não sai para a internet por IPv6
+  return locals.find(a => a !== out) || out;
+}
+
+// ---- DuckDNS: nome fixo (fulano.duckdns.org) que acompanha o IP. Com CGNAT aponta só para o IPv6.
+const duckName = s => String(s || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\.duckdns\.org.*$/, "");
+let duckLast = "";   // evita limpar/regravar o registro a cada 5 min sem mudança
+async function duckUpdate(info, force) {
+  const s = readSettings();
+  if (s.mode !== "bapo") return null;
+  const dom = duckName(s.duckDomain), tok = String(s.duckToken || "").trim();
+  if (!dom || !tok) return null;
+  const domain = dom + ".duckdns.org";
+  const useV6 = info.nat === "cgnat";
+  const ip = useV6 ? info.ipv6 : info.publicIp;
+  if (!ip) return { domain, ok: false, error: useV6 ? "CGNAT sem IPv6: o DuckDNS não tem para onde apontar" : "IP público desconhecido" };
+  const key = `${dom}|${ip}|${useV6}`;
+  if (!force && key === duckLast) return info.duck;
+  const base = process.env.TRANSMITADA_DUCKDNS_URL || "https://www.duckdns.org/update";
+  const call = async (o) => { const r = await fetch(base + "?" + new URLSearchParams({ domains: dom, token: tok, ...o }), { signal: AbortSignal.timeout(8000) }); return (await r.text()).trim(); };
+  try {
+    // limpa antes para não sobrar um IPv4 (inalcançável no CGNAT) ou um IPv6 velho
+    await call({ clear: "true" });
+    const t = await call(useV6 ? { ip, ipv6: ip } : { ip });
+    const ok = t.startsWith("OK");
+    if (ok) duckLast = key;
+    console.log("[servidor] DuckDNS", domain, ok ? "atualizado" : "recusou", useV6 ? "(IPv6)" : "(IPv4)");
+    return { domain, ok, ipv6: useV6, error: ok ? null : t.startsWith("KO") ? "subdomínio ou token errado" : "resposta estranha do DuckDNS" };
+  } catch { return { domain, ok: false, error: "o DuckDNS não respondeu" }; }
+}
+// Endereço que vai no convite
+function inviteAddress(i) {
+  if (i.duck?.ok) return `${i.duck.domain}:${i.port}`;
+  if (i.nat === "cgnat" && i.ipv6) return `[${i.ipv6}]:${i.port}`;
+  return `${i.publicIp || i.lanIp}:${i.port}`;
+}
+
 const workerBin = () => path.join(__dirname.replace("app.asar", "app.asar.unpacked"), "node_modules", "mediasoup", "worker", "out", "Release", "mediasoup-worker.exe");
 
 // Libera o app e o worker de mídia no firewall do Windows. Também apaga regras de BLOQUEIO
@@ -293,52 +382,80 @@ async function ensureFirewall() {
   const list = progs.map(p => `'${p}'`).join(",");
   const checkScript = `$p = @(${list}); $f = Get-NetFirewallApplicationFilter | Where-Object { $p -contains $_.Program }; ` +
     `$rules = $f | Get-NetFirewallRule | Where-Object { $_.Direction -eq 'Inbound' -and $_.Enabled -eq 'True' }; ` +
-    `$block = @($rules | Where-Object { $_.Action -eq 'Block' }).Count; $allow = @($rules | Where-Object { $_.Action -eq 'Allow' -and $_.DisplayName -like 'Transmitada*' }).Count; ` +
+    `$block = @($rules | Where-Object { $_.Action -eq 'Block' }).Count; $allow = @($rules | Where-Object { $_.Action -eq 'Allow' -and $_.DisplayName -like '${NAME} (*' }).Count; ` +
     `if ($block -eq 0 -and $allow -ge 2) { 'ok' } else { "faltando b=$block a=$allow" }`;
   const check = await ps(checkScript);
   if (check.out === "ok") return true;
   const fix = `$p = @(${list}); ` +
     `Get-NetFirewallApplicationFilter | Where-Object { $p -contains $_.Program } | Get-NetFirewallRule | Where-Object { $_.Direction -eq 'Inbound' -and $_.Action -eq 'Block' } | Remove-NetFirewallRule; ` +
-    `Get-NetFirewallRule -DisplayName 'Transmitada*' -ErrorAction SilentlyContinue | Remove-NetFirewallRule; ` +
-    `New-NetFirewallRule -DisplayName 'Transmitada (app)' -Direction Inbound -Action Allow -Program '${progs[0]}' -Profile Any | Out-Null; ` +
-    `New-NetFirewallRule -DisplayName 'Transmitada (midia)' -Direction Inbound -Action Allow -Program '${progs[1]}' -Profile Any | Out-Null`;
+    `Get-NetFirewallRule -DisplayName '${NAME} (*' -ErrorAction SilentlyContinue | Remove-NetFirewallRule; ` +
+    `New-NetFirewallRule -DisplayName '${NAME} (app)' -Direction Inbound -Action Allow -Program '${progs[0]}' -Profile Any | Out-Null; ` +
+    `New-NetFirewallRule -DisplayName '${NAME} (midia)' -Direction Inbound -Action Allow -Program '${progs[1]}' -Profile Any | Out-Null`;
   await ps(fix, true);
   return (await ps(checkScript)).out === "ok";
 }
 
-async function startHosting({ password, port = 7000, rtcPort = 40000 } = {}) {
+// Teste (TRANSMITADA_HOST_TEST=1): portas de TRANSMITADA_HOST_PORT/_RTC, sem mexer no roteador nem no firewall
+const HOST_TEST = !!process.env.TRANSMITADA_HOST_TEST;
+async function startHosting({ password, port = +process.env.TRANSMITADA_HOST_PORT || DEFAULT_PORT, rtcPort = +process.env.TRANSMITADA_HOST_RTC || DEFAULT_RTC } = {}) {
   if (hosted) return hosted.info;
   const s = readSettings();
   password = password || s.hostPassword || crypto.randomBytes(6).toString("base64url");
-  const lan = lanIp();
-  const [pub, firewall] = await Promise.all([publicIp(), ensureFirewall()]);
-  const upnp = await upnpMap(lan, port, rtcPort);
+  const lan = lanIp(), bapo = s.mode === "bapo";
+  const [pub, firewall, ipv6] = await Promise.all([publicIp(), HOST_TEST || ensureFirewall(), bapo ? publicIpv6() : null]);
+  const upnp = HOST_TEST ? !!process.env.TRANSMITADA_FAKE_WAN : await upnpMap(lan, port, rtcPort);
+  // Will: como sempre foi (só IPv4 + UPnP). Bapo: descobre CGNAT e usa IPv6.
+  const nat = bapo ? await detectNat(pub, upnp) : {};
+  console.log("[servidor] modo", bapo ? "Bapo" : "Will", bapo ? `| rede: ${nat.nat}` : "", "| UPnP", upnp ? "ok" : "não", bapo ? `| IPv6 ${ipv6 ? "sim" : "não"}` : "");
   // O mediasoup precisa achar o worker fora do .asar
   process.env.MEDIASOUP_WORKER_BIN = workerBin();
   const { startServer } = require("./embedded-server.js");
-  const srv = await startServer({ noConfigFile: true, password, port, rtcPort, publicIp: pub || lan, lanIp: lan,
+  const srv = await startServer({ noConfigFile: true, password, port, rtcPort, publicIp: pub || lan, lanIp: lan, ipv6,
     log: (...a) => console.log("[servidor]", ...a) });
-  const info = { running: true, publicIp: pub, lanIp: lan, port, rtcPort, password, upnp, firewall };
+  const info = { running: true, mode: bapo ? "bapo" : "will", publicIp: pub, lanIp: lan, port, rtcPort, password, upnp, firewall, ipv6, ...nat };
+  info.duck = await duckUpdate(info, true);
+  info.address = inviteAddress(info);
   hosted = { srv, info };
   writeSettings({ ...readSettings(), hostEnabled: true, hostPassword: password });
-  // Se a Vivo trocar o IP, reinicia anunciando o novo
+  // Se a operadora trocar o IP (v4 ou v6), reinicia anunciando o novo; o DuckDNS acompanha
   clearInterval(ipWatch);
   ipWatch = setInterval(async () => {
-    const now = await publicIp();
-    if (hosted && now && now !== hosted.info.publicIp) {
-      console.log("[servidor] IP público mudou:", hosted.info.publicIp, "->", now);
+    if (!hosted) return;
+    const [now, now6] = await Promise.all([publicIp(), bapo ? publicIpv6() : null]);
+    if ((now && now !== hosted.info.publicIp) || (now6 || null) !== (hosted.info.ipv6 || null)) {
+      console.log("[servidor] IP público mudou: reiniciando o servidor");
       await stopHosting(true); const i = await startHosting({ password, port, rtcPort });
       win?.webContents.send("host:changed", i);
+    } else {
+      const d = await duckUpdate(hosted.info, false);
+      if (d && JSON.stringify(d) !== JSON.stringify(hosted.info.duck)) { hosted.info.duck = d; hosted.info.address = inviteAddress(hosted.info); win?.webContents.send("host:changed", hosted.info); }
     }
   }, 5 * 60 * 1000);
   return info;
 }
+// Salvar/testar o DuckDNS (Configurações). Hospedando: atualiza já e devolve o novo convite.
+ipcMain.handle("host:duck", async (_e, { domain, token }) => {
+  writeSettings({ ...readSettings(), duckDomain: duckName(domain), duckToken: String(token || "").trim() });
+  duckLast = "";
+  if (!duckName(domain) || !token) {
+    if (hosted) { hosted.info.duck = null; hosted.info.address = inviteAddress(hosted.info); win?.webContents.send("host:changed", hosted.info); }
+    return { cleared: true };
+  }
+  let info = hosted?.info;
+  if (!info) {   // sem hospedar: descobre a rede só para o teste
+    const [pub, ipv6] = await Promise.all([publicIp(), publicIpv6()]);
+    info = { publicIp: pub, ipv6, ...(await detectNat(pub, !HOST_TEST && await upnpWanIp() != null)) };
+  }
+  const d = await duckUpdate(info, true);
+  if (hosted) { hosted.info.duck = d; hosted.info.address = inviteAddress(hosted.info); win?.webContents.send("host:changed", hosted.info); }
+  return { ...d, nat: info.nat, hasIpv6: !!info.ipv6 };
+});
 async function stopHosting(keepEnabled) {
   clearInterval(ipWatch);
   if (!hosted) return;
   const { srv, info } = hosted; hosted = null;
   try { await srv.stop(); } catch (e) { console.warn(e); }
-  upnpUnmap(info.port, info.rtcPort);
+  if (!HOST_TEST) upnpUnmap(info.port, info.rtcPort);
   // o require fica em cache; limpa para poder iniciar de novo do zero
   delete require.cache[require.resolve("./embedded-server.js")];
   if (!keepEnabled) writeSettings({ ...readSettings(), hostEnabled: false });
@@ -441,7 +558,7 @@ ipcMain.handle("update:install", async () => {
       `Start-Sleep 2; $t = 0; ` +
       `while ((Get-Process | Where-Object { $_.ProcessName -like 'Transmitada-Setup*' -or $_.ProcessName -like 'Un_*' }) -and $t -lt 240) { Start-Sleep 1; $t++ }; ` +
       `Start-Sleep 2; ` +
-      `if (-not (Get-Process -Name 'Transmitada' -ErrorAction SilentlyContinue)) { Start-Process -FilePath '${exe}' }`;
+      `if (-not (Get-Process -Name '${NAME}' -ErrorAction SilentlyContinue)) { Start-Process -FilePath '${exe}' }`;
     spawn("powershell.exe", ["-NoProfile", "-WindowStyle", "Hidden", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")],
       { detached: true, stdio: "ignore", windowsHide: true }).unref();
     console.log("[update] relançador agendado");

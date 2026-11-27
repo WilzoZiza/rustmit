@@ -6,7 +6,9 @@ export type LiveItem = { id: string; nick: string; title?: string; viewers: numb
 export type User = { id: string; nick: string; live: boolean; watching?: string | null };
 export type Source = { id: string; name: string; type: "screen" | "window"; thumb?: string | null; icon?: string | null; width?: number | null; height?: number | null; refresh?: number | null };
 export type AudioApp = { exe: string; path: string; name: string; title: string; pids: number[]; audio: boolean; playing: boolean; self: boolean; icon?: string | null };
-export type HostInfo = { running: boolean; publicIp?: string | null; lanIp?: string; port?: number; rtcPort?: number; password?: string; upnp?: boolean; firewall?: boolean };
+export type HostInfo = { running: boolean; publicIp?: string | null; lanIp?: string; port?: number; rtcPort?: number; password?: string; upnp?: boolean; firewall?: boolean;
+  mode?: "will" | "bapo"; ipv6?: string | null; nat?: "aberto" | "cgnat" | "duplo" | "desconhecido"; wanIp?: string | null; address?: string;
+  duck?: { domain: string; ok: boolean; ipv6?: boolean; error?: string | null } | null };
 // Tela recebida: `key` = "<liveId>:<espaço>" (quem assiste pode estar em várias transmissões ao mesmo tempo)
 export type Tile = { key: string; liveId: string; slot: string; label: string; on: boolean; stream: MediaStream; trackId: string; consumerId: string };
 export type Overlay = { text: string; spinner?: boolean; back?: boolean };

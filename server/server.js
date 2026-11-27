@@ -32,6 +32,7 @@ function loadConfig() {
   if (process.env.RTC_PORT) cfg.rtcPort = +process.env.RTC_PORT;
   if (process.env.PUBLIC_IP) cfg.publicIp = process.env.PUBLIC_IP;
   if (process.env.LAN_IP) cfg.lanIp = process.env.LAN_IP;
+  if (process.env.IPV6) cfg.ipv6 = process.env.IPV6;
   return cfg;
 }
 let cfg = {};
@@ -70,6 +71,11 @@ async function startMediasoup() {
   if (cfg.lanIp && cfg.lanIp !== announced) {
     listenInfos.push({ protocol: "udp", ip: "0.0.0.0", announcedAddress: cfg.lanIp, port: cfg.rtcPort + 1 });
     listenInfos.push({ protocol: "tcp", ip: "0.0.0.0", announcedAddress: cfg.lanIp, port: cfg.rtcPort + 1 });
+  }
+  // IPv6 público (porta rtcPort+2): quem tem CGNAT no IPv4 ainda pode receber conexões por ele
+  if (cfg.ipv6) {
+    listenInfos.push({ protocol: "udp", ip: "::", announcedAddress: cfg.ipv6, port: cfg.rtcPort + 2 });
+    listenInfos.push({ protocol: "tcp", ip: "::", announcedAddress: cfg.ipv6, port: cfg.rtcPort + 2 });
   }
   webRtcServer = await worker.createWebRtcServer({ listenInfos });
 }
@@ -335,7 +341,7 @@ async function startServer(options = {}) {
     server.once("error", reject);
     server.listen(cfg.port, () => {
       log(`Transmitada servidor ouvindo em :${cfg.port} (sinalização) e :${cfg.rtcPort} UDP/TCP (mídia)`);
-      log(`IP anunciado: ${cfg.publicIp || firstLocalIp() + " (local — defina publicIp na VPS)"}${cfg.lanIp ? " + rede local " + cfg.lanIp : ""}`);
+      log(`IP anunciado: ${cfg.publicIp || firstLocalIp() + " (local — defina publicIp na VPS)"}${cfg.lanIp ? " + rede local " + cfg.lanIp : ""}${cfg.ipv6 ? " + IPv6 " + cfg.ipv6 : ""}`);
       if (!options.noConfigFile) log(`Senha do grupo: ${cfg.password}   (em ${CONFIG_FILE})`);
       resolve();
     });

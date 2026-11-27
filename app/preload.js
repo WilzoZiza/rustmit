@@ -40,6 +40,7 @@ contextBridge.exposeInMainWorld("transmitada", {
   hostStart: (opts) => ipcRenderer.invoke("host:start", opts),
   hostStop: () => ipcRenderer.invoke("host:stop"),
   hostStatus: () => ipcRenderer.invoke("host:status"),
+  hostDuck: (cfg) => ipcRenderer.invoke("host:duck", cfg),
   onHostChanged: (fn) => ipcRenderer.on("host:changed", (_e, d) => fn(d)),
   copy: (text) => ipcRenderer.invoke("clipboard:write", text),
 });

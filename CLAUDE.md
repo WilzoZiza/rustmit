@@ -96,6 +96,13 @@ Modos: `host`, `viewer`, `restart` (parar/iniciar/trocar codec), `alter` (altera
 - Divisórias entre telas (`Split` no `WatchPanel.tsx`, `react-resizable-panels` v4 via `components/ui/resizable.tsx`):
   `Panel`/`Group` com `overflow: visible` (senão a tela arrastada para reordenar fica cortada). Tamanhos em
   `settings.splits` (`g<n>` = linhas e `g<n>r<i>` = cada linha, por número de telas); duplo clique volta ao `defaultSize`.
+- Modos Will e Bapo (escolhidos na tela inicial, `settings.mode`): mudam só o jeito de hospedar. **Will** = como sempre
+  (IPv4 + UPnP). **Bapo** = internet com CGNAT: `detectNat` no `main.js` compara o IP externo do roteador (UPnP) com o
+  público (sem UPnP usa o `tracert`; 100.64.0.0/10 = CGNAT), o servidor ouve também em IPv6 (`::`, porta rtcPort+2) e o
+  convite usa o IPv6 com CGNAT; DuckDNS nas Configurações (`host:duck`, com CGNAT grava só o IPv6). A mídia por IPv6
+  não dá para testar neste PC (sem IPv6). Testes sem mexer no roteador: `TRANSMITADA_HOST_TEST=1`
+  (+ `TRANSMITADA_HOST_PORT`/`_RTC`), `TRANSMITADA_FAKE_WAN=<ip>`, `TRANSMITADA_FAKE_IPV6=<ip>`, `TRANSMITADA_DUCKDNS_URL=<mock>`.
+  A branch `bapo` guarda a versão de teste que era um app separado ("Transmitada Bapo").
 - Assistir várias pessoas: `watch.lives` (uma por transmissão; telas com `key` = `<liveId>:<espaço>`). Servidor 1.1.2+
   responde `features: ["multiwatch"]` no login e aceita `liveId` em consume/resume/pause/stopWatching; com servidor
   antigo (`canMulti()` falso) "assistir junto" vira troca. O som de cada pessoa toca no próprio `<audio>`; o do player é

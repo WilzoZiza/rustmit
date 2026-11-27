@@ -1,6 +1,6 @@
 import * as React from "react";
 import { Broadcast, RadioButton, UsersThree, Eye, GearSix, SignOut, HardDrives, Copy, Power, ArrowCircleUp, CircleNotch, Monitor, Plus } from "@phosphor-icons/react";
-import { useApp, set } from "@/core/store";
+import { useApp, set, type HostInfo } from "@/core/store";
 import { openPicker, copyInvite, stopHosting, logout, installUpdate } from "@/core/session";
 import { watchLive, canMulti } from "@/core/watch";
 import { Button } from "@/components/ui/button";
@@ -14,7 +14,7 @@ export function Sidebar() {
   // clicar numa transmissão já aberta só volta para o player (não fecha as outras)
   const open = (l: (typeof lives)[number]) => (watched.has(l.id) ? set({ panel: "watch" }) : watchLive(l));
   const nick = useApp(s => s.nick), connected = useApp(s => s.connected), host = useApp(s => s.host), panel = useApp(s => s.panel);
-  const appInfo = useApp(s => s.appInfo), update = useApp(s => s.update);
+  const appInfo = useApp(s => s.appInfo), update = useApp(s => s.update), settings = useApp(s => s.settings);
   const others = lives.filter(l => !(live && l.id === live.liveId));
   const mine = live && lives.find(l => l.id === live.liveId);
 
@@ -23,7 +23,7 @@ export function Sidebar() {
       <div className="mb-3 flex items-center gap-2.5 px-1">
         <img src="logo.png" className="chamfer-sm size-8 rounded-lg shadow-[0_0_14px_color-mix(in_srgb,var(--primary)_55%,transparent)]" />
         <span className="text-[17px] font-bold">Transmitada</span>
-        <span className="mt-1 text-[11px] text-muted-foreground">v{appInfo.version}</span>
+        <span className="mt-1 text-[11px] text-muted-foreground">v{appInfo.version} · {settings.mode === "bapo" ? "Bapo" : "Will"}</span>
       </div>
 
       {(update.state === "downloading" || update.state === "ready" || update.state === "installing") && (
@@ -50,19 +50,13 @@ export function Sidebar() {
       {host && (
         <div className="chamfer glass mt-3 flex flex-col gap-2 rounded-lg border p-2.5">
           <div className="flex items-center gap-2">
-            <HardDrives size={16} className={host.upnp && host.firewall ? "text-success" : "text-warning"} />
+            <HardDrives size={16} className={host.nat === "cgnat" && !host.ipv6 ? "text-destructive" : host.upnp && host.firewall && host.nat !== "cgnat" && host.nat !== "duplo" ? "text-success" : "text-warning"} />
             <b className="flex-1 text-sm">Seu servidor</b>
             <IconBtn icon={Power} label="Desligar o servidor (todos caem)" size={16} className="size-7"
               onClick={() => { if (confirm("Desligar o servidor? Todo mundo conectado nele vai cair.")) stopHosting(); }} />
           </div>
-          <code className="select-text text-xs text-muted-foreground">{host.publicIp || "?"}:{host.port}</code>
-          {(!host.upnp || !host.firewall || !host.publicIp) && (
-            <p className="text-[11px] leading-snug text-warning">
-              {!host.publicIp && "Não descobri seu IP público. "}
-              {!host.upnp && `O roteador não abriu as portas sozinho: abra TCP ${host.port} e TCP/UDP ${host.rtcPort} para ${host.lanIp}. `}
-              {!host.firewall && "Firewall do Windows sem regra: se ele perguntar, clique em Permitir."}
-            </p>
-          )}
+          <code className="select-text break-all text-xs text-muted-foreground">{host.address || `${host.publicIp || "?"}:${host.port}`}</code>
+          <HostNetworkNotes host={host} />
           <Button size="sm" variant="secondary" className="chamfer-sm" onClick={copyInvite}><Copy /> Copiar convite</Button>
         </div>
       )}
@@ -112,5 +106,27 @@ export function Sidebar() {
         <IconBtn icon={SignOut} label="Sair do servidor" onClick={logout} />
       </div>
     </aside>
+  );
+}
+
+// Avisos da rede de quem hospeda: CGNAT, roteador atrás de outro, portas e firewall
+function HostNetworkNotes({ host }: { host: HostInfo }) {
+  const notes: { text: string; bad?: boolean }[] = [];
+  if (host.nat === "cgnat") {
+    if (host.ipv6) notes.push({ text: "Sua internet usa CGNAT (IP dividido pela operadora): pelo IPv4 ninguém de fora entra. O convite usa o IPv6, que só funciona para quem também tem IPv6 (a maioria das operadoras de casa e de celular tem)." });
+    else notes.push({ bad: true, text: "Sua internet usa CGNAT (IP dividido pela operadora) e não tem IPv6: ninguém de fora consegue entrar. Saídas: ligar o IPv6 no roteador, pedir IP público à operadora, ou alguém do grupo sem CGNAT hospedar (você transmite normalmente no servidor dele)." });
+  } else if (host.nat === "duplo") {
+    notes.push({ text: `Seu roteador está atrás de outro aparelho (o modem da operadora, que deu a ele o IP ${host.wanIp}). Coloque o modem em modo bridge ou abra as portas nele também.` });
+  }
+  if (!host.publicIp) notes.push({ text: "Não descobri seu IP público." });
+  if (!host.upnp && host.nat !== "cgnat") notes.push({ text: `O roteador não abriu as portas sozinho: abra TCP ${host.port} e TCP/UDP ${host.rtcPort} para ${host.lanIp}.` });
+  if (host.nat === "cgnat" && host.ipv6) notes.push({ text: "Se ninguém conseguir entrar, libere conexões IPv6 de entrada no roteador (firewall IPv6)." });
+  if (!host.firewall) notes.push({ text: "Firewall do Windows sem regra: se ele perguntar, clique em Permitir." });
+  if (host.duck && !host.duck.ok) notes.push({ text: `DuckDNS (${host.duck.domain}): ${host.duck.error}.` });
+  if (!notes.length) return null;
+  return (
+    <div className="flex flex-col gap-1">
+      {notes.map((n, i) => <p key={i} className={cn("text-[11px] leading-snug", n.bad ? "text-destructive" : "text-warning")}>{n.text}</p>)}
+    </div>
   );
 }
