@@ -67,7 +67,7 @@ function createWindow() {
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false,
                       backgroundThrottling: false },
   });
-  win.loadFile(path.join(__dirname, "renderer", "index.html"));
+  win.loadFile(path.join(__dirname, "renderer-dist", "index.html"));
   win.webContents.setWindowOpenHandler(({ url }) => { if (url.startsWith("https://")) shell.openExternal(url); return { action: "deny" }; });
   if (process.env.TRANSMITADA_DEVTOOLS) win.webContents.openDevTools({ mode: "detach" });
   // Depuração: salva capturas da janela (TRANSMITADA_SHOT=pasta)

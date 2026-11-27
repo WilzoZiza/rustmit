@@ -1,0 +1,126 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+  Identidade "Neon Glass" do Transmitada.
+  Todas as cores são variáveis: o editor de temas troca em tempo real (ver core/theme.ts).
+*/
+:root {
+  --background: #0a0612;     /* fundo do app */
+  --sidebar: #100a1c;        /* barra lateral */
+  --card: #171026;           /* painéis e cartões */
+  --secondary: #221839;      /* painéis em destaque */
+  --muted: #221839;
+  --accent: #2f2250;         /* fundo de hover / botões secundários */
+  --border: #2a2140;         /* bordas e divisórias */
+  --foreground: #f1eaff;     /* texto */
+  --muted-foreground: #a99cc8;
+  --primary: #b154d6;        /* cor principal (botões de ação) */
+  --primary-foreground: #ffffff;
+  --highlight: #8099fd;      /* destaque (links, seleção, foco) */
+  --destructive: #ff4d79;    /* AO VIVO / perigo */
+  --warning: #f0b232;
+  --success: #5fe3b0;
+
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --card-foreground: var(--foreground);
+  --secondary-foreground: var(--foreground);
+  --accent-foreground: var(--foreground);
+  --sidebar-foreground: var(--foreground);
+  --input: var(--border);
+  --ring: var(--highlight);
+
+  --radius: 12px;            /* cantos (multiplicado pela intensidade) */
+  --cut: 10px;               /* tamanho do corte diagonal no estilo "cortado" */
+  --glass: 0.72;             /* opacidade dos painéis de vidro */
+  --blur: 14px;              /* desfoque atrás dos painéis */
+  --font: "Segoe UI";
+  --bgimg: none;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-highlight: var(--highlight);
+  --color-warning: var(--warning);
+  --color-success: var(--success);
+  --radius-sm: calc(var(--radius) * 0.5);
+  --radius-md: calc(var(--radius) * 0.75);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --font-sans: var(--font), "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", Consolas, monospace;
+}
+
+@layer base {
+  * { @apply border-border outline-ring/50; }
+  html, body, #root { height: 100%; }
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    margin: 0; overflow: hidden; user-select: none; font-size: 14px;
+  }
+  input, textarea { user-select: text; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--foreground) 16%, transparent); border-radius: 6px; border: 2px solid transparent; background-clip: padding-box; }
+}
+
+/* ---------- fundo: brilhos neon (ou a imagem do tema) ---------- */
+.app-bg {
+  background:
+    radial-gradient(900px 520px at 72% -12%, color-mix(in srgb, var(--primary) 30%, transparent), transparent),
+    radial-gradient(760px 520px at -4% 104%, color-mix(in srgb, var(--highlight) 26%, transparent), transparent),
+    var(--background);
+}
+.has-bgimg .app-bg { background: var(--bgimg) center / cover no-repeat, var(--background); }
+
+/* ---------- vidro ---------- */
+@utility glass {
+  background: color-mix(in srgb, var(--card) calc(var(--glass) * 100%), transparent);
+  backdrop-filter: blur(var(--blur));
+  -webkit-backdrop-filter: blur(var(--blur));
+}
+@utility glass-side {
+  background: color-mix(in srgb, var(--sidebar) calc(var(--glass) * 100%), transparent);
+  backdrop-filter: blur(var(--blur));
+  -webkit-backdrop-filter: blur(var(--blur));
+}
+@utility glow { box-shadow: 0 6px 24px color-mix(in srgb, var(--primary) 35%, transparent); }
+@utility gradient-primary { background-image: linear-gradient(135deg, var(--primary), color-mix(in srgb, var(--primary) 45%, var(--highlight))); }
+
+/* ---------- cantos: arredondado / discreto / cortado ---------- */
+/* No estilo "cortado", tudo que tem a classe .chamfer ganha o corte diagonal do estilo HUD */
+[data-corners="cut"] { --radius: 0px !important; }
+[data-corners="cut"] .chamfer {
+  clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, var(--cut) 100%, 0 calc(100% - var(--cut)));
+}
+[data-corners="cut"] .avatar { clip-path: polygon(25% 0, 100% 0, 100% 75%, 75% 100%, 0 100%, 0 25%); border-radius: 0 !important; }
+
+/* ---------- texto legível sobre imagem de fundo ---------- */
+.has-bgimg .text-shadow-soft { text-shadow: 0 1px 4px rgb(0 0 0 / 0.8); }
+
+/* ---------- spinner ---------- */
+@keyframes spin360 { to { transform: rotate(360deg); } }
+.spinner { width: 34px; height: 34px; border: 3px solid color-mix(in srgb, var(--foreground) 20%, transparent); border-top-color: var(--foreground); border-radius: 50%; animation: spin360 1s linear infinite; }
+@keyframes blink { 50% { opacity: .35; } }
+.blink { animation: blink 1s infinite; }

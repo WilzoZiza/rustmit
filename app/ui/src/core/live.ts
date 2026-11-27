@@ -1,0 +1,259 @@
+// Transmitir: captura da(s) tela(s), envio ao servidor (mediasoup) e ajustes ao vivo.
+import { Device } from "mediasoup-client";
+import { T, log, toast, fmtBits } from "./util";
+import { conn } from "./conn";
+import { get, set, setLive, type Source } from "./store";
+import { S, saveSettings } from "./settings";
+import { ensureAudio, refreshAudioApps, syncCaptures, stopAllCaptures, mixTrack } from "./audio";
+
+export const MAX_SOURCES = 4;
+
+type Extra = { slot: string; src: Source; track: MediaStreamTrack; producer?: any; codec?: string };
+// Estado "de verdade" da transmissão (objetos que não vão para a tela)
+export let L: null | {
+  src: Source; track: MediaStreamTrack; liveId: string | null; device?: any; transport?: any; vProducer?: any; aProducer?: any;
+  codec?: string; extras: Extra[]; appliedQ: any; lastOut?: any; timers?: any[]; statN?: number; infoKey?: string | null;
+} = null;
+
+export async function captureVideo(src: Source) {
+  const q = S().q;
+  // "720p/1080p…" vale para o lado menor: numa tela vertical (1080x1920) 720p vira 720x1280
+  const portrait = src.width && src.height && src.height > src.width;
+  const short = q.res, long = q.res ? Math.round(q.res * 2.4) : 0;
+  const maxW = q.res ? (portrait ? short : long) : 7680, maxH = q.res ? (portrait ? long : short) : 7680;
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { mandatory: {
+    chromeMediaSource: "desktop", chromeMediaSourceId: src.id, maxWidth: maxW, maxHeight: maxH, maxFrameRate: Math.min(q.fps, 120), minFrameRate: 1 } } as any });
+  const track = stream.getVideoTracks()[0];
+  (track as any).contentHint = q.hint;
+  return track;
+}
+
+// Lista de telas que a interface mostra na prévia
+function pushSources() {
+  if (!L) return;
+  setLive({ sources: [
+    { slot: "v0", name: L.src.name, stream: new MediaStream([L.track]), main: true },
+    ...L.extras.map(x => ({ slot: x.slot, name: x.src.name, stream: new MediaStream([x.track]), main: false })),
+  ], codec: L.codec });
+}
+
+export async function startLive(src: Source) {
+  await ensureAudio();
+  const track = await captureVideo(src);
+  L = { src, track, liveId: null, extras: [], appliedQ: { ...S().q } };
+  set({ live: { liveId: null, sources: [], viewers: [], stats: "" } });
+  pushSources();
+  saveSettings({ lastSourceId: src.id });   // o atalho global reusa esta tela
+  track.onended = () => toast("A tela/janela capturada foi fechada.");
+  // Áudio com problema não impede a transmissão de vídeo
+  try { await refreshAudioApps(); await syncCaptures(); }
+  catch (e: any) { log("ERRO áudio ao iniciar", e.message); toast("Transmitindo sem áudio: " + e.message, 6000, "error"); }
+  // Se algo falhar daqui pra frente, desfaz tudo (nada de estado pela metade)
+  try { await publish(); }
+  catch (e) { await stopLive(); throw e; }
+  set({ panel: "live" });
+  L.timers = [
+    setInterval(liveStats, 1000),
+    setInterval(async () => {
+      if (!get().audioEnabled) return;
+      const before = get().audioApps.map(a => a.exe + a.pids).join();
+      await refreshAudioApps();
+      if (get().audioApps.map(a => a.exe + a.pids).join() !== before) await syncCaptures();
+    }, 4000),
+  ];
+  log("ao vivo", src.name, JSON.stringify(S().q));
+}
+
+async function publish() {
+  const q = S().q;
+  const st = L!.track.getSettings();
+  const r = await conn.req("startLive", { title: L!.src.name, info: { width: st.width, height: st.height, fps: q.fps, codec: q.codec.split("/")[1] } });
+  L!.liveId = r.liveId; setLive({ liveId: r.liveId });
+  const device = new Device();
+  await device.load({ routerRtpCapabilities: r.rtpCapabilities });
+  const tp = await conn.req("createSendTransport");
+  const transport = device.createSendTransport(tp);
+  transport.on("connect", ({ dtlsParameters }: any, cb: any, eb: any) => conn.req("connectTransport", { transportId: transport.id, dtlsParameters }).then(cb, eb));
+  transport.on("produce", ({ kind, rtpParameters, appData }: any, cb: any, eb: any) =>
+    conn.req("produce", { transportId: transport.id, kind, rtpParameters, appData }).then(d => cb({ id: d.id }), eb));
+  transport.on("connectionstatechange", (s: string) => log("transporte envio:", s));
+  L!.device = device; L!.transport = transport;
+  await produceVideo();
+  L!.aProducer = await transport.produce({
+    track: mixTrack(),
+    codecOptions: { opusStereo: true, opusDtx: false, opusFec: true, opusMaxAverageBitrate: q.ab * 1000 },
+    encodings: [{ maxBitrate: q.ab * 1000, priority: "high", networkPriority: "high" } as any],
+    stopTracks: false,      // a faixa da mixagem é reaproveitada entre transmissões
+  });
+  for (const x of L!.extras) await produceExtra(x);
+}
+
+function pickCodec() {
+  const q = S().q;
+  const codecs = L!.device.rtpCapabilities.codecs.filter((c: any) => c.kind === "video");
+  return codecs.find((c: any) => c.mimeType.toLowerCase() === q.codec.toLowerCase()) || codecs.find((c: any) => c.mimeType === "video/VP9") || codecs[0];
+}
+function encodings() {
+  const q = S().q;
+  return [{ maxBitrate: q.br * 1e6, maxFramerate: q.fps, priority: "high", networkPriority: "high" } as any];
+}
+
+async function produceVideo() {
+  const q = S().q;
+  if (L!.vProducer) { L!.vProducer.close(); L!.vProducer = null; }
+  const codec = pickCodec();
+  L!.vProducer = await L!.transport.produce({
+    track: L!.track, codec, appData: { slot: "v0", label: L!.src.name },
+    encodings: encodings(),
+    stopTracks: false,      // nós mesmos paramos a captura quando precisa
+    codecOptions: { videoGoogleStartBitrate: Math.round(Math.min(q.br * 600, 12000)) },
+  });
+  L!.codec = codec.mimeType.split("/")[1];
+  try {
+    const p = L!.vProducer.rtpSender.getParameters();
+    p.degradationPreference = q.hint === "detail" ? "maintain-resolution" : "balanced";
+    await L!.vProducer.rtpSender.setParameters(p);
+  } catch (e) { console.warn(e); }
+  pushSources();
+}
+
+async function produceExtra(x: Extra) {
+  const q = S().q;
+  if (x.producer) { try { x.producer.close(); } catch {} x.producer = null; }
+  const codec = pickCodec();
+  x.producer = await L!.transport.produce({
+    track: x.track, codec, appData: { slot: x.slot, label: x.src.name }, encodings: encodings(),
+    stopTracks: false, codecOptions: { videoGoogleStartBitrate: Math.round(Math.min(q.br * 600, 12000)) },
+  });
+  x.codec = codec.mimeType.split("/")[1];
+}
+
+// ----- várias telas
+export async function addSource(src: Source) {
+  if (!L) return startLive(src);
+  if (1 + L.extras.length >= MAX_SOURCES) return toast(`Máximo de ${MAX_SOURCES} telas por transmissão.`);
+  if (src.id === L.src.id || L.extras.some(x => x.src.id === src.id)) return toast("Essa tela já está na transmissão.");
+  const used = new Set(["v0", ...L.extras.map(x => x.slot)]);
+  const slot = ["v1", "v2", "v3"].find(s => !used.has(s))!;
+  const x: Extra = { slot, src, track: await captureVideo(src) };
+  x.track.onended = () => { toast(`"${src.name}" foi fechada e saiu da transmissão.`); removeSource(slot); };
+  try { await produceExtra(x); }
+  catch (e) { x.track.stop(); throw e; }
+  L.extras.push(x);
+  pushSources();
+  conn.req("updateLive", { info: { sources: 1 + L.extras.length } }).catch(() => {});
+  toast(`"${src.name}" adicionada (${1 + L.extras.length} telas). Cada tela usa o próprio bitrate do seu upload.`, 5000, "success");
+  log("tela extra adicionada", slot, src.name);
+}
+export async function removeSource(slot: string) {
+  if (!L) return;
+  const i = L.extras.findIndex(x => x.slot === slot); if (i < 0) return;
+  const [x] = L.extras.splice(i, 1);
+  try { x.producer?.close(); } catch {}
+  x.track?.stop();
+  conn.req("closeProducer", { slot }).catch(() => {});
+  conn.req("updateLive", { info: { sources: 1 + L.extras.length } }).catch(() => {});
+  pushSources();
+}
+
+export async function restartLive() {
+  if (!L) return;
+  try { L.transport?.close(); } catch {}
+  L.vProducer = L.aProducer = null;
+  for (const x of L.extras) x.producer = null;
+  await publish();
+  toast("Transmissão retomada.", 3500, "success");
+}
+
+// Aplica tela + áudio + qualidade sem encerrar a transmissão (quem assiste não cai).
+// Só recaptura a tela quando é preciso; o resto muda na hora.
+export async function changeSource(src: Source) {
+  if (!L) return startLive(src);
+  if (!L.vProducer) { await stopLive(); return startLive(src); }   // transmissão pela metade: recomeça
+  const q = S().q, prev = L.appliedQ || {};
+  const changed: string[] = [];
+  if (src.id !== L.src.id || q.res !== prev.res || q.fps !== prev.fps) {
+    const old = L.track;
+    const track = await captureVideo(src);
+    track.onended = () => toast("A tela/janela capturada foi fechada.");
+    await L.vProducer.replaceTrack({ track });
+    L.track = track;
+    old.stop();
+    if (src.id !== L.src.id) changed.push("tela");
+    if (q.res !== prev.res) changed.push("resolução");
+    if (q.fps !== prev.fps) changed.push(`${q.fps} fps`);
+  }
+  L.src = src;
+  saveSettings({ lastSourceId: src.id });
+  (L.track as any).contentHint = q.hint;
+  if (L.codec !== q.codec.split("/")[1]) { await produceVideo(); changed.push("codec " + L.codec); }
+  else {
+    try {
+      const p = L.vProducer.rtpSender.getParameters();
+      p.encodings[0].maxBitrate = q.br * 1e6; p.encodings[0].maxFramerate = q.fps;
+      p.degradationPreference = q.hint === "detail" ? "maintain-resolution" : "balanced";
+      await L.vProducer.rtpSender.setParameters(p);
+      if (q.br !== prev.br) changed.push(`${q.br} Mbps`);
+      if (q.hint !== prev.hint) changed.push(q.hint === "detail" ? "nitidez" : "fluidez");
+    } catch (e: any) { log("ERRO ajustar vídeo", e.message); }
+  }
+  for (const x of L.extras) {
+    try {
+      if (x.codec !== L.codec) await produceExtra(x);
+      else { const p = x.producer.rtpSender.getParameters(); p.encodings[0].maxBitrate = q.br * 1e6; p.encodings[0].maxFramerate = q.fps; await x.producer.rtpSender.setParameters(p); }
+    } catch (e: any) { log("ERRO ajustar tela extra", e.message); }
+  }
+  if (L.aProducer && q.ab !== prev.ab) {
+    try { const p = L.aProducer.rtpSender.getParameters(); p.encodings[0].maxBitrate = q.ab * 1000; await L.aProducer.rtpSender.setParameters(p); changed.push(`áudio ${q.ab} kbps`); }
+    catch (e: any) { log("ERRO ajustar áudio", e.message); }
+  }
+  try { await refreshAudioApps(); await syncCaptures(); } catch (e: any) { log("ERRO áudio", e.message); }
+  L.appliedQ = { ...q };
+  L.infoKey = null;
+  pushSources();
+  conn.req("updateLive", { title: src.name, info: { fps: q.fps, codec: L.codec } }).catch(() => {});
+  set({ panel: "live" });
+  toast(changed.length ? "Transmissão atualizada: " + changed.join(", ") : "Transmissão atualizada", 3500, "success");
+  log("alterado:", changed.join(", ") || "nada", JSON.stringify(q));
+}
+
+export async function stopLive() {
+  if (!L) return;
+  L.timers?.forEach(clearInterval);
+  try { await conn.req("stopLive"); } catch {}
+  try { L.transport?.close(); } catch {}
+  L.track?.stop();
+  for (const x of L.extras) x.track?.stop();
+  stopAllCaptures();
+  L = null;
+  set(s => ({ live: null, panel: s.panel === "live" ? "home" : s.panel }));
+}
+
+conn.on("viewers", (list: any[]) => { if (get().live) setLive({ viewers: list }); });
+
+async function liveStats() {
+  if (!L?.vProducer) return;
+  const stats = await L.vProducer.getStats();
+  let out: any = null, src: any = null;
+  stats.forEach((r: any) => {
+    if (r.type === "outbound-rtp" && r.kind === "video" && !out) out = r;
+    if (r.type === "media-source" && r.kind === "video") src = r;   // quadros que a captura entrega de verdade
+  });
+  if (!out) return;
+  let br = 0;
+  if (L.lastOut) br = (out.bytesSent - L.lastOut.b) * 8 / ((out.timestamp - L.lastOut.t) / 1000);
+  L.lastOut = { b: out.bytesSent, t: out.timestamp };
+  const st = L.track.getSettings();
+  const lim = ({ cpu: "CPU/placa de vídeo", bandwidth: "internet (upload)", other: "outro" } as any)[out.qualityLimitationReason];
+  const capFps = src?.framesPerSecond != null ? Math.round(src.framesPerSecond) : "?";
+  const text =
+    `Captura:  ${st.width}x${st.height} @ ${capFps} fps reais (meta ${S().q.fps})\n` +
+    `Enviando: ${out.frameWidth || "?"}x${out.frameHeight || "?"} @ ${Math.round(out.framesPerSecond || 0)} fps\n` +
+    `Codec:    ${L.codec}${out.encoderImplementation ? " (" + out.encoderImplementation + ")" : ""}\n` +
+    `Bitrate:  ${fmtBits(br)}` + (lim ? `\n⚠ Limitado por: ${lim}` : "");
+  setLive({ stats: text });
+  L.statN = (L.statN || 0) + 1;
+  if (get().appInfo.autotest || L.statN % 15 === 1) log("HOST", text.replace(/\n/g, " | "));
+  const key = `${st.width}x${st.height}`;
+  if (key !== L.infoKey) { L.infoKey = key; conn.req("updateLive", { info: { width: st.width, height: st.height, fps: S().q.fps, codec: L.codec } }).catch(() => {}); }
+}

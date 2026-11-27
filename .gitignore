@@ -2,6 +2,7 @@
 __pycache__/
 app/dist/
 app/embedded-server.js
+app/renderer-dist/
 app/renderer/bundle.js
 app/resources/audio-helper/
 audio-helper/bin/

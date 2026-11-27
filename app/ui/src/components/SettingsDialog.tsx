@@ -1,0 +1,182 @@
+import * as React from "react";
+import { Keyboard, Palette, ArrowCircleUp, PencilSimple, Eraser, CircleNotch, CheckCircle } from "@phosphor-icons/react";
+import { useApp, set } from "@/core/store";
+import { saveSettings, S } from "@/core/settings";
+import { applyShortcutSetting, checkUpdate, installUpdate } from "@/core/session";
+import { THEMES, ACCENTS, CORNERS, currentTheme, applyAppearance } from "@/core/theme";
+import { T } from "@/core/util";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
+import { Slider } from "@/components/ui/slider";
+import { Kbd, KbdGroup } from "@/components/ui/kbd";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { ColorSwatch } from "@/components/ui/color-swatch";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { cn } from "@/lib/utils";
+
+export function Section({ icon: I, title, children }: { icon: any; title: string; children: React.ReactNode }) {
+  return (
+    <section className="chamfer flex flex-col gap-3 rounded-xl border bg-card/60 p-4">
+      <div className="flex items-center gap-2 font-semibold"><I size={18} className="text-primary" /> {title}</div>
+      {children}
+    </section>
+  );
+}
+export function Row({ label, children }: { label: React.ReactNode; children: React.ReactNode }) {
+  return <div className="flex items-center gap-3"><span className="flex-1 text-sm text-muted-foreground">{label}</span>{children}</div>;
+}
+
+export function SettingsDialog() {
+  const open = useApp(s => s.settingsOpen);
+  return (
+    <Dialog open={open} onOpenChange={(o) => set({ settingsOpen: o })}>
+      <DialogContent className="chamfer glass flex max-h-[90vh] w-[min(600px,94vw)] max-w-none flex-col gap-4 sm:max-w-none">
+        <DialogHeader>
+          <DialogTitle>Configurações</DialogTitle>
+          <DialogDescription>Preferências deste computador.</DialogDescription>
+        </DialogHeader>
+        <div className="-mr-2 flex min-h-0 flex-col gap-4 overflow-y-auto pr-2">
+          <ShortcutSection />
+          <AppearanceSection />
+          <UpdateSection />
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ---------- atalho global ----------
+const KEYNAMES: Record<string, string> = { Space: "Space", Home: "Home", End: "End", PageUp: "PageUp", PageDown: "PageDown", Insert: "Insert", Delete: "Delete",
+  Pause: "Pause", ScrollLock: "Scrolllock", PrintScreen: "PrintScreen", Backquote: "`", Minus: "-", Equal: "=", BracketLeft: "[", BracketRight: "]",
+  Semicolon: ";", Quote: "'", Comma: ",", Period: ".", Slash: "/", Backslash: "\\", ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right",
+  NumpadAdd: "numadd", NumpadSubtract: "numsub", NumpadMultiply: "nummult", NumpadDivide: "numdiv", NumpadDecimal: "numdec" };
+function accelFromEvent(e: React.KeyboardEvent) {
+  const mods: string[] = [];
+  if (e.ctrlKey) mods.push("Ctrl"); if (e.altKey) mods.push("Alt"); if (e.shiftKey) mods.push("Shift"); if (e.metaKey) mods.push("Super");
+  const c = e.code; let k: string | null = null;
+  if (/^Key[A-Z]$/.test(c)) k = c.slice(3);
+  else if (/^Digit\d$/.test(c)) k = c.slice(5);
+  else if (/^F\d{1,2}$/.test(c)) k = c;
+  else if (/^Numpad\d$/.test(c)) k = "num" + c.slice(6);
+  else k = KEYNAMES[c] || null;
+  if (!k) return { partial: mods };
+  const solo = /^F\d+$/.test(k) || ["Pause", "Scrolllock", "Insert", "PrintScreen"].includes(k);
+  if (!mods.length && !solo) return { error: "Use Ctrl, Alt ou Shift junto com a tecla (ou uma tecla F1–F24 sozinha)." };
+  return { accel: [...mods, k].join("+") };
+}
+const Keys = ({ accel }: { accel: string }) => <KbdGroup>{accel.split("+").map((k, i) => <React.Fragment key={i}>{i > 0 && <span className="text-muted-foreground">+</span>}<Kbd className="chamfer">{k}</Kbd></React.Fragment>)}</KbdGroup>;
+
+function ShortcutSection() {
+  const s = useApp(st => st.settings);
+  const [rec, setRec] = React.useState(false), [partial, setPartial] = React.useState<string[]>([]);
+  const [msg, setMsg] = React.useState<{ ok?: boolean; text: string } | null>(null);
+  const check = async () => {
+    const r = await applyShortcutSetting(true);
+    setMsg(!r.on ? { text: S().shortcut ? "Atalho desligado." : "Nenhuma tecla escolhida." }
+      : r.ok ? { ok: true, text: "Ativo: inicia/encerra a transmissão de qualquer lugar." } : { ok: false, text: "Outro programa já usa essa combinação. Escolha outra." });
+  };
+  React.useEffect(() => { check(); }, []);
+  return (
+    <Section icon={Keyboard} title="Atalho global">
+      <p className="text-xs text-muted-foreground">Inicia ou encerra a transmissão de qualquer lugar, até com um jogo em tela cheia. Usa a última tela e as últimas configurações.</p>
+      <Row label="Ativar atalho global"><Switch checked={!!s.shortcutOn} onCheckedChange={async v => { await saveSettings({ shortcutOn: v }); if (v && !S().shortcut) setRec(true); check(); }} /></Row>
+      <div className="flex items-center gap-2">
+        <button type="button" onFocus={() => { setRec(true); setPartial([]); T.setShortcut(null); }} onBlur={() => { setRec(false); check(); }}
+          onKeyDown={async (e) => {
+            e.preventDefault(); e.stopPropagation();
+            if (e.key === "Escape") return (e.target as HTMLElement).blur();
+            const r = accelFromEvent(e);
+            if (r.partial) return setPartial(r.partial);
+            if (r.error) return setMsg({ ok: false, text: r.error });
+            await saveSettings({ shortcut: r.accel, shortcutOn: true });
+            (e.target as HTMLElement).blur();
+          }}
+          className={cn("chamfer flex h-11 flex-1 items-center justify-center rounded-lg border bg-background/60 px-3 outline-none", rec && "border-warning ring-2 ring-warning/30")}>
+          {rec ? (partial.length ? <Keys accel={partial.join("+") + "+…"} /> : <span className="text-sm text-muted-foreground">Aperte a combinação… (Esc cancela)</span>)
+            : s.shortcut ? <Keys accel={s.shortcut} /> : <span className="text-sm text-muted-foreground">Clique aqui e aperte as teclas</span>}
+        </button>
+        <Button variant="ghost" size="sm" onClick={async () => { await saveSettings({ shortcut: "", shortcutOn: false }); check(); }}><Eraser /> Limpar</Button>
+      </div>
+      {msg && <p className={cn("text-xs", msg.ok === true ? "text-success" : msg.ok === false ? "text-destructive" : "text-muted-foreground")}>{msg.text}</p>}
+      <Row label="Mostrar aviso do Windows ao usar o atalho"><Switch checked={s.shortcutNotify !== false} onCheckedChange={v => saveSettings({ shortcutNotify: v })} /></Row>
+    </Section>
+  );
+}
+
+// ---------- aparência ----------
+export function setLook(patch: any) {
+  // nos temas prontos, cor de destaque e cantos ficam salvos à parte; no personalizado, dentro dele
+  if (S().theme === "custom") saveSettings({ custom: { ...S().custom, ...patch } });
+  else saveSettings(Object.fromEntries(Object.entries(patch).map(([k, v]) => [k === "go" ? "accent" : k, v])));
+  setTimeout(() => applyAppearance(), 0);
+}
+function AppearanceSection() {
+  const s = useApp(st => st.settings);
+  const t = currentTheme(s);
+  const all: [string, any][] = [...Object.entries(THEMES), ...(s.custom ? [["custom", { ...THEMES.neon, ...s.custom, name: s.custom.name || "Personalizado" }] as [string, any]] : [])];
+  return (
+    <Section icon={Palette} title="Aparência">
+      <div className="grid grid-cols-4 gap-2">
+        {all.map(([id, th]) => (
+          <button key={id} onClick={async () => { await saveSettings({ theme: id }); applyAppearance(); }}
+            className={cn("chamfer relative h-16 overflow-hidden rounded-lg border-2 text-xs font-semibold", (s.theme || "neon") === id ? "border-primary" : "border-transparent")}
+            style={{ background: th.bg, color: th.text }}>
+            <span className="absolute inset-x-1.5 top-1.5 h-3.5 rounded-sm" style={{ background: th.panel }} />
+            <span className="absolute top-1.5 left-1.5 h-3.5 w-6 rounded-sm" style={{ background: id === "custom" ? th.go : (s.accent || th.go) }} />
+            <span className="absolute inset-x-1 bottom-1.5 truncate">{th.name}</span>
+          </button>
+        ))}
+      </div>
+      <Row label="Cor de destaque">
+        <div className="flex gap-1.5">{ACCENTS.map(c => (
+          <button key={c} onClick={() => setLook({ go: c })} className={cn("rounded-full ring-offset-2 ring-offset-card", t.go === c && "ring-2 ring-foreground")}>
+            <ColorSwatch color={c} className="size-6 rounded-full" />
+          </button>
+        ))}</div>
+      </Row>
+      <Row label="Cantos">
+        <ToggleGroup type="single" variant="outline" size="sm" value={t.corners} onValueChange={v => v && setLook({ corners: v })}>
+          {CORNERS.map(c => <ToggleGroupItem key={c.id} value={c.id} className="px-3">{c.label}</ToggleGroupItem>)}
+        </ToggleGroup>
+      </Row>
+      <Row label={`Intensidade dos cantos: ${Math.round(t.radius * 100)}%`}>
+        <Slider className="w-[180px]" min={0} max={2.5} step={0.1} value={[t.radius]} onValueChange={v => setLook({ radius: v[0] })} />
+      </Row>
+      <Row label="Densidade">
+        <Select value={s.density || "normal"} onValueChange={v => { saveSettings({ density: v }); setTimeout(() => applyAppearance(), 0); }}>
+          <SelectTrigger className="w-[150px]"><SelectValue /></SelectTrigger>
+          <SelectContent><SelectItem value="normal">Normal</SelectItem><SelectItem value="compact">Compacta</SelectItem></SelectContent>
+        </Select>
+      </Row>
+      <Row label="Barra lateral">
+        <Select value={s.side || "left"} onValueChange={v => saveSettings({ side: v })}>
+          <SelectTrigger className="w-[150px]"><SelectValue /></SelectTrigger>
+          <SelectContent><SelectItem value="left">À esquerda</SelectItem><SelectItem value="right">À direita</SelectItem></SelectContent>
+        </Select>
+      </Row>
+      <Row label="Abrir transmissões direto no modo teatro"><Switch checked={!!s.theaterAuto} onCheckedChange={v => saveSettings({ theaterAuto: v })} /></Row>
+      <Row label="Mostrar estatísticas no player por padrão"><Switch checked={!!s.statsAuto} onCheckedChange={v => saveSettings({ statsAuto: v })} /></Row>
+      <Button variant="secondary" className="chamfer self-start" onClick={() => set({ settingsOpen: false, themeEditorOpen: true })}><PencilSimple /> Editar tema: todas as cores, fundo, fonte…</Button>
+    </Section>
+  );
+}
+
+// ---------- atualizações ----------
+function UpdateSection() {
+  const u = useApp(s => s.update), v = useApp(s => s.appInfo.version);
+  const msg: Record<string, string> = {
+    dev: "Atualização automática desligada nesta versão de teste.", checking: "Procurando atualização…",
+    uptodate: `Você está na versão mais nova (${v}).`, downloading: `Baixando a versão ${u.version || ""}… ${u.percent || 0}%`,
+    ready: `Versão ${u.version} pronta para instalar.`, error: `Não consegui verificar agora (${u.error || "erro"}).`, idle: `Versão ${v}.`, installing: "Instalando…",
+  };
+  return (
+    <Section icon={ArrowCircleUp} title="Atualizações">
+      <div className="flex items-center gap-2 text-sm">
+        {u.state === "uptodate" ? <CheckCircle className="text-success" weight="fill" /> : u.state === "checking" || u.state === "downloading" ? <CircleNotch className="animate-spin" /> : null}
+        <span className="flex-1">{msg[u.state] || ""}</span>
+        {u.state === "ready" ? <Button size="sm" onClick={installUpdate}>Reiniciar e atualizar</Button> : <Button size="sm" variant="secondary" onClick={checkUpdate}>Procurar agora</Button>}
+      </div>
+    </Section>
+  );
+}
