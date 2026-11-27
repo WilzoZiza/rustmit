@@ -48,7 +48,7 @@ cd server && PUBLIC_IP=127.0.0.1 PASSWORD=teste123 PORT=7100 RTC_PORT=41000 TRAN
 ```
 App com `TRANSMITADA_AUTOTEST=<modo> TRANSMITADA_SERVER=127.0.0.1:7100 TRANSMITADA_PASSWORD=teste123` e `--profile=<nome>`.
 Modos: `host`, `viewer`, `restart` (parar/iniciar/trocar codec), `alter` (alterar ao vivo), `multihost` + `multiview`
-(várias telas), `theater`, `picker`, `livepicker`, `settings`, `themeedit`, `home`, `fpsbench`, `hostserver`.
+(várias telas; `TRANSMITADA_SRC=4` no host completa 4 telas com janelas; o viewer testa as divisórias), `theater`, `picker`, `livepicker`, `settings`, `themeedit`, `home`, `fpsbench`, `hostserver`.
 - `TRANSMITADA_SHOT=<pasta>` salva prints (`T.shot("nome")` no autotest). `TRANSMITADA_ANIM=1` abre uma janela de
   animação para medir fps. `TRANSMITADA_UPDATE_URL` aponta o atualizador para um feed de teste.
 - Resultados ficam em `%APPDATA%\Transmitada-<perfil>\transmitada.log` (linhas `HOST`, `VIEWER`, `CICLO`, `MULTI`...).
@@ -90,4 +90,6 @@ Modos: `host`, `viewer`, `restart` (parar/iniciar/trocar codec), `alter` (altera
   qualquer saída de verdade (Sair, `before-quit`, `quitAndInstall`, `session-end`), senão a janela "foge" para a bandeja.
   Para testar o X, mandar `WM_SYSCOMMAND/SC_CLOSE` para a janela: o `window.close()` da página pula o evento `close`.
 - Servidor: faixas por espaço (`v0`..`v3`, `audio`); consumo incremental com compatibilidade para versões antigas.
-
+- Divisórias entre telas (`Split` no `WatchPanel.tsx`, `react-resizable-panels` v4 via `components/ui/resizable.tsx`):
+  `Panel`/`Group` com `overflow: visible` (senão a tela arrastada para reordenar fica cortada). Tamanhos em
+  `settings.splits` (`cols`, `rows`, `top`, `bottom`); duplo clique na divisória volta ao `defaultSize` (igual).

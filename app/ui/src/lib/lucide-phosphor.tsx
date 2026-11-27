@@ -5,7 +5,7 @@ import * as React from "react";
 import {
   Warning, ClosedCaptioning, Check, CaretDown, CaretRight, CaretUp, CheckCircle, Circle, DownloadSimple, FastForward,
   Info, CircleNotch, CornersOut, CornersIn, XCircle, Pause, PictureInPicture, Eyedropper, Play, ArrowsClockwise,
-  Repeat, Rewind, ArrowCounterClockwise, GearSix, Subtitles, SpeakerLow, SpeakerHigh, SpeakerSlash, X, type IconProps,
+  Repeat, Rewind, ArrowCounterClockwise, GearSix, Subtitles, SpeakerLow, SpeakerHigh, SpeakerSlash, X, DotsSixVertical, type IconProps,
 } from "@phosphor-icons/react";
 
 type P = IconProps & { size?: number | string };
@@ -26,6 +26,7 @@ export const CircleCheckIcon = wrap(CheckCircle, { weight: "fill" });
 export const CircleIcon = wrap(Circle, { weight: "fill" });
 export const DownloadIcon = wrap(DownloadSimple);
 export const FastForwardIcon = wrap(FastForward);
+export const GripVerticalIcon = wrap(DotsSixVertical, { weight: "bold" });
 export const InfoIcon = wrap(Info, { weight: "fill" });
 export const Loader2Icon = wrap(CircleNotch);
 export const Maximize2Icon = wrap(CornersOut);

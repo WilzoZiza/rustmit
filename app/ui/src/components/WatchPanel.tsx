@@ -5,6 +5,8 @@ import { leaveToHome, setTileOn, toggleSolo } from "@/core/watch";
 import { toast } from "@/core/util";
 import { MediaPlayer, MediaPlayerAudio, MediaPlayerControls, MediaPlayerVolume, MediaPlayerFullscreen, MediaPlayerVolumeIndicator } from "@/components/ui/media-player";
 import { Sortable, SortableContent, SortableItem } from "@/components/ui/sortable";
+import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from "@/components/ui/resizable";
+import { S, saveSettings } from "@/core/settings";
 import { Button } from "@/components/ui/button";
 import { StreamVideo, IconBtn, LiveBadge, Avatar, SectionTitle } from "./bits";
 import { cn } from "@/lib/utils";
@@ -82,10 +84,20 @@ export function WatchPanel() {
     <div className="flex h-full min-h-0">
       <MediaPlayer autoHide className="chamfer relative m-0 flex min-w-0 flex-1 flex-col overflow-hidden bg-black data-[state=fullscreen]:m-0">
         <MediaPlayerAudio ref={audioRef} autoPlay className="hidden" />
-        {/* grade de telas (arraste para reordenar) */}
+        {/* telas ligadas: arraste a tela para reordenar e as divisórias para redimensionar (duplo clique iguala) */}
         <Sortable value={grid} getItemValue={t => t.slot} orientation="mixed" onValueChange={items => setOrder([...items.map(t => t.slot), ...strip.map(t => t.slot)])}>
-          <SortableContent className={cn("grid min-h-0 flex-1 gap-1", grid.length === 2 && "grid-cols-2", grid.length >= 3 && "grid-cols-2 grid-rows-2")}>
-            {grid.map(t => <SortableItem key={t.slot} value={t.slot} asHandle={multi && !watch.solo} className="min-h-0 min-w-0">{tileView(t, false)}</SortableItem>)}
+          <SortableContent className="flex min-h-0 flex-1">
+            {(() => {
+              const item = (t: Tile) => <SortableItem key={t.slot} value={t.slot} asHandle={multi && !watch.solo} className="relative size-full min-h-0 min-w-0 data-dragging:z-20">{tileView(t, false)}</SortableItem>;
+              if (grid.length <= 1) return grid.map(item);
+              if (grid.length === 2) return <Split name="cols">{grid.map(item)}</Split>;
+              return (
+                <Split name="rows" vertical>
+                  <Split name="top">{grid.slice(0, 2).map(item)}</Split>
+                  <Split name="bottom">{grid.slice(2).map(item)}</Split>
+                </Split>
+              );
+            })()}
           </SortableContent>
         </Sortable>
         {strip.length > 0 && <div className="flex h-[118px] shrink-0 gap-1.5 overflow-x-auto bg-black p-1.5">{strip.map(t => tileView(t, true))}</div>}
@@ -122,6 +134,31 @@ export function WatchPanel() {
 
       {roomOpen && <RoomPanel />}
     </div>
+  );
+}
+
+// Divisória arrastável entre telas (estilo "Splitter"). Os tamanhos ficam salvos nas configurações (splits.<nome>);
+// duplo clique na divisória volta as telas ao mesmo tamanho.
+function Split({ name, vertical, children }: { name: string; vertical?: boolean; children: React.ReactNode[] }) {
+  const [saved] = React.useState(() => S().splits?.[name]);
+  if (children.length === 1) return <>{children[0]}</>;
+  const ids = children.map((_, i) => `${name}-${i}`);
+  const defaultLayout = saved && ids.every(id => saved[id] > 0) ? saved : undefined;
+  return (
+    <ResizablePanelGroup id={`split-${name}`} orientation={vertical ? "vertical" : "horizontal"} defaultLayout={defaultLayout} style={{ overflow: "visible" }}
+      onLayoutChanged={(layout, meta) => { if (meta.isUserInteraction) saveSettings({ splits: { ...S().splits, [name]: meta.requestedLayout || layout } }); }}>
+      {children.map((c, i) => (
+        <React.Fragment key={ids[i]}>
+          {i > 0 && (
+            <ResizableHandle title="Arraste para mudar o tamanho das telas · duplo clique deixa do mesmo tamanho"
+              className="group/sep z-10 w-1 bg-border/50 transition-colors after:w-3 aria-[orientation=horizontal]:h-1 aria-[orientation=horizontal]:after:h-3 data-[separator=active]:bg-primary data-[separator=hover]:bg-primary/60">
+              <div className="chamfer-sm pointer-events-none h-10 w-1.5 shrink-0 rounded-full bg-foreground/70 opacity-0 shadow transition-opacity group-hover/sep:opacity-100 group-data-[separator=active]/sep:bg-primary-foreground group-data-[separator=active]/sep:opacity-100" />
+            </ResizableHandle>
+          )}
+          <ResizablePanel id={ids[i]} defaultSize={`${100 / children.length}`} minSize="15" style={{ overflow: "visible" }} className="flex min-h-0 min-w-0">{c}</ResizablePanel>
+        </React.Fragment>
+      ))}
+    </ResizablePanelGroup>
   );
 }
 

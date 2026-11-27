@@ -54,12 +54,23 @@ export async function runAutotest(kind: string) {
       const { srcs, screens: sc } = await screens();
       await startLive(sc[0]);
       await addSource(srcs.find((s: any) => s.name.startsWith("Animacao")) || sc[1]);
+      const four = get().appInfo.autotestSrc === "4";   // TRANSMITADA_SRC=4: completa as 4 telas com janelas
+      if (four) for (const w of srcs.filter((s: any) => s.type === "window" && !s.name.startsWith("Animacao")).slice(0, 2)) await addSource(w);
       log("MULTI host com", 1 + L!.extras.length, "telas"); await sleep(3000); await T.shot("host-duas");
-      await sleep(30000); await removeSource("v1"); log("MULTI tela extra removida");
+      await sleep(four ? 50000 : 30000); await removeSource("v1"); log("MULTI tela extra removida");
     } else if (kind === "multiview") {
       await watchLive(await firstLive()); set({ statsOpen: true });
       await sleep(6000); log("MULTI viewer telas:", get().watch!.tiles.length, get().watch!.tiles.map(t => t.label).join(" + "));
-      await sleep(2500); await T.shot("view-ambas"); await sleep(2000);
+      await sleep(2500); await T.shot("view-ambas"); await sleep(1000);
+      // divisórias: arrasta cada uma até 30% do seu grupo, depois duplo clique para igualar
+      const seps = () => [...document.querySelectorAll("[data-separator]")] as HTMLElement[];
+      log("SPLIT divisórias:", seps().length, "salvo:", JSON.stringify(S().splits || {}), sizes());
+      for (const el of seps()) dragSep(el, 0.3);
+      await sleep(1200); log("SPLIT depois de arrastar:", JSON.stringify(S().splits), sizes()); wiggle(); await sleep(300); await T.shot("view-divisoria");
+      { const m = rectMid(seps()[0]); document.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerId: 1, pointerType: "mouse", isPrimary: true, clientX: m.x, clientY: m.y })); }
+      await sleep(500); await T.shot("view-divisoria-mouse");
+      seps()[0]?.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, clientX: rectMid(seps()[0]).x, clientY: rectMid(seps()[0]).y }));
+      await sleep(1200); log("SPLIT depois do duplo clique:", JSON.stringify(S().splits), sizes()); await sleep(800);
       await setTileOn("v1", false); log("MULTI desliguei v1"); await sleep(2500); await T.shot("view-desligada"); await sleep(2000);
       await setTileOn("v1", true); toggleSolo("v0"); log("MULTI liguei v1 e ampliei v0"); await sleep(2500); await T.shot("view-foco");
     } else if (kind === "picker") {
@@ -78,6 +89,20 @@ export async function runAutotest(kind: string) {
       await sleep(2500); await T.shot("home");
     }
   } catch (e: any) { log("ERRO autotest", kind, e.message); }
+}
+
+// arrasta uma divisória (eventos de ponteiro sintéticos) até a fração `frac` do grupo dela
+const rectMid = (el: HTMLElement) => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
+const sizes = () => ([...document.querySelectorAll("[data-panel]")] as HTMLElement[]).map(p => `${p.id}=${p.offsetWidth}x${p.offsetHeight}`).join(" ");
+function dragSep(el: HTMLElement, frac: number) {
+  const g = el.parentElement!.getBoundingClientRect(), m = rectMid(el);
+  const vertLine = el.getAttribute("aria-orientation") === "vertical";   // divisória em pé: arrasta na horizontal
+  const to = vertLine ? { x: g.left + g.width * frac, y: m.y } : { x: m.x, y: g.top + g.height * frac };
+  const ev = (type: string, p: { x: number; y: number }, buttons: number) =>
+    el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, composed: true, pointerId: 1, pointerType: "mouse", isPrimary: true, button: 0, buttons, clientX: p.x, clientY: p.y }));
+  ev("pointerdown", m, 1);
+  for (let i = 1; i <= 8; i++) ev("pointermove", { x: m.x + (to.x - m.x) * i / 8, y: m.y + (to.y - m.y) * i / 8 }, 1);
+  ev("pointerup", to, 0);
 }
 
 // "mexe o mouse" em cima do player para a barra de controles (que se esconde sozinha) aparecer no print
