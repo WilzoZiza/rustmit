@@ -1,0 +1,74 @@
+# Transmitada
+
+App desktop (Windows) para transmitir a tela para um grupo de amigos: até 4 telas/janelas, áudio por aplicativo,
+resolução nativa até ~120 fps, servidor próprio (SFU) e atualização automática. Tudo em português do Brasil
+(interface, mensagens, commits e notas de versão).
+
+## Regras do dono do projeto
+- **Nunca publicar sem perguntar**: push no GitHub, release e envio do instalador só com ok explícito do usuário.
+  Commit local pode.
+- **Privacidade**: commits sempre como `WilzoZiza <WilzoZiza@users.noreply.github.com>` (já está no `git config`
+  do repositório). Nunca usar o nome real nem o e-mail pessoal do usuário. Antes de cada push, procurar dados pessoais
+  com a lista local `.claude/privacy-patterns.txt` (fica fora do git; não copiar o conteúdo dela para arquivos versionados):
+  `git grep -n -I -i -E -f .claude/privacy-patterns.txt -- . ':!*package-lock.json'` (não pode retornar nada).
+- **Sem microfone**: o app é só transmissão de tela + áudio dos apps. Não adicionar captura de microfone.
+- Mostrar prévias/prints antes de mudanças visuais grandes.
+
+## Estrutura
+| Pasta | O que é |
+|---|---|
+| `app/main.js` | Processo principal do Electron: janela, captura (DXGI), áudio por app (spawn do AudioHelper), servidor hospedado (UPnP + firewall), atualizador, atalho global, log |
+| `app/preload.js` | Ponte `window.transmitada` (IPC) para a interface |
+| `app/ui/` | Interface React + Vite + Tailwind 4 + shadcn/Dice UI + Phosphor (build → `app/renderer-dist/`) |
+| `app/ui/src/core/` | Lógica sem tela: `conn` (WebSocket/login HMAC), `live` (transmitir, várias telas), `watch` (assistir, liga/desliga telas), `audio` (mixer), `session` (login, hospedar, seletor, atalho, update), `theme`, `settings`, `store` (zustand), `autotest` |
+| `app/ui/src/components/` | Telas; `components/ui/` são componentes do shadcn/Dice UI (copiados pelo CLI) |
+| `audio-helper/` | C# (.NET 8): `AudioHelper list` / `capture <pid>` — captura WASAPI por processo, PCM float32 48 kHz no stdout |
+| `server/server.js` | Servidor (Node + mediasoup): login, presença, SFU. O app embute uma cópia (`app/embedded-server.js`, gerada no build) |
+| `server/deploy/install.sh` | Instalação numa VPS Ubuntu (ver `GUIA-SERVIDOR.md`) |
+
+## Comandos (rodar em `app/`, Node em `C:\Program Files\nodejs`)
+```bash
+npm run build:renderer          # copia o server.js e compila a interface (vite)
+npx tsc --noEmit -p tsconfig.json   # checar tipos (os erros em components/ui/ podem ser ignorados)
+./node_modules/electron/dist/electron.exe . --profile=teste   # rodar em perfil separado
+```
+- Helper de áudio: `cd audio-helper && dotnet publish -c Release -o ../app/resources/audio-helper`
+  (feche instâncias do app antes: o .exe fica travado).
+- Instalador: gerar no **C:** (o D: já ficou cheio):
+  `npx electron-builder --win nsis --publish never "-c.directories.output=$(cygpath -w "$LOCALAPPDATA")\transmitada-build"`
+
+## Testes automáticos
+Servidor de teste em outras portas (a porta 7000 pode estar ocupada pelo servidor real do usuário):
+```bash
+cd server && PUBLIC_IP=127.0.0.1 PASSWORD=teste123 PORT=7100 RTC_PORT=41000 TRANSMITADA_CONFIG=<arquivo no scratchpad> node server.js
+```
+App com `TRANSMITADA_AUTOTEST=<modo> TRANSMITADA_SERVER=127.0.0.1:7100 TRANSMITADA_PASSWORD=teste123` e `--profile=<nome>`.
+Modos: `host`, `viewer`, `restart` (parar/iniciar/trocar codec), `alter` (alterar ao vivo), `multihost` + `multiview`
+(várias telas), `theater`, `picker`, `livepicker`, `settings`, `themeedit`, `home`, `fpsbench`, `hostserver`.
+- `TRANSMITADA_SHOT=<pasta>` salva prints (`T.shot("nome")` no autotest). `TRANSMITADA_ANIM=1` abre uma janela de
+  animação para medir fps. `TRANSMITADA_UPDATE_URL` aponta o atualizador para um feed de teste.
+- Resultados ficam em `%APPDATA%\Transmitada-<perfil>\transmitada.log` (linhas `HOST`, `VIEWER`, `CICLO`, `MULTI`...).
+  `interface caiu: crashed 143` e o erro de AudioContext no fim são só o `timeout` matando o processo.
+- Apagar os perfis de teste (`%APPDATA%\Transmitada-<perfil>`) depois.
+- Log do app real do usuário: `%APPDATA%\Transmitada\transmitada.log`.
+
+## Publicar (só com ok do usuário)
+1. Subir a versão em `app/package.json`, commit, conferir dados pessoais, `git push`.
+2. Build do instalador (acima), testar o `win-unpacked` empacotado.
+3. Release em **WilzoZiza/transmitada** com 4 arquivos: `Transmitada-Setup-X.exe`, `.blockmap`, `latest.yml`
+   e uma cópia `Transmitada-Setup.exe` (link fixo `releases/latest/download/Transmitada-Setup.exe`).
+   O atualizador depende do `latest.yml` + `blockmap`. Notas de versão em português.
+4. Acompanhar o log do usuário até aparecer `Transmitada X iniciado`.
+
+## Armadilhas já resolvidas (não desfazer)
+- Captura de tela: `disable-features=AllowWgcScreenCapturer` (DXGI). Com o WGC a captura trava em ~60 fps.
+- Pedir mais de 120 fps faz o Chromium cair para 30: limite fixo em 120.
+- Produtores mediasoup com `stopTracks: false` (senão "track ended" ao reiniciar/trocar codec).
+- Configurações recarregadas sempre passam por `withDefaults` (senão `audioApps`/`q` somem).
+- Seletor de cor do Dice UI só aplica mudança com o popover aberto (ao montar ele "arredonda" a cor).
+- Componentes do Dice UI usam a API do Base UI: `tooltip.tsx` e `popover.tsx` foram adaptados para aceitar
+  `render`/`nativeButton`/`delay`/`container`. Não sobrescrever com o CLI sem reaplicar.
+- O CLI do shadcn importa `cn` de `"cn"` e ícones de `lucide-react`: o `vite.config.ts` aponta esses imports para
+  `lib/utils.ts` e para a ponte `lib/lucide-phosphor.tsx` (ícones Phosphor).
+- Atualização: o instalador assistido não reabre o app no modo silencioso; um "relançador" no `main.js` faz isso.
+- Servidor: faixas por espaço (`v0`..`v3`, `audio`); consumo incremental com compatibilidade para versões antigas.
