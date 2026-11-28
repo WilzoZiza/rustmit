@@ -60,6 +60,7 @@
       "preload.js",
       "embedded-server.js",
       "nat.js",
+      "zip.js",
       "package.json"
     ],
     "extraResources": [

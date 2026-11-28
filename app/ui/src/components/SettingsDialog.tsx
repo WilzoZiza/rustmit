@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Keyboard, Palette, ArrowCircleUp, AppWindow, PencilSimple, Eraser, CircleNotch, CheckCircle, UserCircle, Cursor, ImageSquare, Trash, SpeakerHigh, Play, FolderOpen, GithubLogo } from "@phosphor-icons/react";
+import { Keyboard, Palette, ArrowCircleUp, AppWindow, PencilSimple, Eraser, CircleNotch, CheckCircle, UserCircle, Cursor, ImageSquare, Trash, SpeakerHigh, Play, FolderOpen, GithubLogo, DownloadSimple, Export } from "@phosphor-icons/react";
 import { useApp, set } from "@/core/store";
 import { saveSettings, S, editTheme, selectTheme } from "@/core/settings";
 import { applyShortcutSetting, checkUpdate, installUpdate, downloadUpdate } from "@/core/session";
@@ -90,7 +90,7 @@ function StreamSection() {
 function SoundSection() {
   const s = useApp(st => st.settings);
   const on = s.sounds !== false, vol = soundVolume();
-  const [err, setErr] = React.useState("");
+  const [msg, setMsg] = React.useState<{ t: string; err?: boolean } | null>(null);
   return (
     <Section icon={SpeakerHigh} title="Sons de aviso">
       <Row label={"Tocar um som quando alguém começar a transmitir, quando você entrar ou sair do ar e quando “Procurar agora” achar versão nova"}><Switch checked={on} onCheckedChange={v => saveSettings({ sounds: v })} /></Row>
@@ -101,11 +101,19 @@ function SoundSection() {
       <div className="flex flex-wrap gap-1.5">
         {SOUNDS.map(x => <Button key={x.id} size="sm" variant="ghost" className="chamfer-sm h-7 px-2 text-xs" onClick={() => playSound(x.id, true)}><Play weight="fill" /> {x.label}</Button>)}
       </div>
-      <div className="flex items-center gap-3">
-        <p className="flex-1 text-xs text-muted-foreground">Para usar os seus, coloque arquivos com os mesmos nomes na pasta de sons próprios (lá tem um LEIA-ME com a lista). Eles ficam só neste PC.</p>
-        <Button size="sm" variant="secondary" className="chamfer-sm" onClick={async () => { const r = await T.soundsFolder(); setErr(r?.ok ? "" : "Não consegui abrir a pasta: " + (r?.error || "erro")); }}><FolderOpen /> Abrir pasta</Button>
+      <p className="text-xs text-muted-foreground">Para usar os seus, coloque arquivos com os mesmos nomes na pasta de sons próprios (lá tem um LEIA-ME com a lista). Para passar para os amigos, use <b>Exportar</b>: sai um .zip que eles abrem no <b>Importar</b> do app deles (troca só os sons que estiverem no .zip).</p>
+      <div className="flex flex-wrap gap-1.5">
+        <Button size="sm" variant="secondary" className="chamfer-sm" onClick={async () => { const r = await T.soundsFolder(); setMsg(r?.ok ? null : { err: true, t: "Não consegui abrir a pasta: " + (r?.error || "erro") }); }}><FolderOpen /> Abrir pasta</Button>
+        <Button size="sm" variant="secondary" className="chamfer-sm" onClick={async () => {
+          const r = await T.soundsImport(); if (r?.canceled) return;
+          setMsg(r?.ok ? { t: `${r.count === 1 ? "1 som importado" : `${r.count} sons importados`}. Já estão valendo.` } : { err: true, t: r?.error || "Não consegui importar" });
+        }}><DownloadSimple /> Importar .zip</Button>
+        <Button size="sm" variant="secondary" className="chamfer-sm" onClick={async () => {
+          const r = await T.soundsExport(); if (r?.canceled) return;
+          setMsg(r?.ok ? { t: `${r.count === 1 ? "1 som exportado" : `${r.count} sons exportados`} em ${r.file}` } : { err: true, t: r?.error || "Não consegui exportar" });
+        }}><Export /> Exportar .zip</Button>
       </div>
-      {err && <p className="text-xs text-destructive">{err}</p>}
+      {msg && <p className={cn("text-xs break-all", msg.err ? "text-destructive" : "text-muted-foreground")}>{msg.t}</p>}
     </Section>
   );
 }

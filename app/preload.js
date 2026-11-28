@@ -50,6 +50,8 @@ contextBridge.exposeInMainWorld("transmitada", {
   copy: (text) => ipcRenderer.invoke("clipboard:write", text),
   soundGet: (name) => ipcRenderer.invoke("sounds:get", name),
   soundsFolder: () => ipcRenderer.invoke("sounds:folder"),
+  soundsExport: () => ipcRenderer.invoke("sounds:export"),
+  soundsImport: () => ipcRenderer.invoke("sounds:import"),
   autostartGet: () => ipcRenderer.invoke("autostart:get"),
   autostartSet: (on) => ipcRenderer.invoke("autostart:set", on),
 });

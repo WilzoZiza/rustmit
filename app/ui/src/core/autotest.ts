@@ -8,6 +8,7 @@ import { conn } from "./conn";
 import { S, saveSettings } from "./settings";
 import { avatarFromFile, setAvatar } from "./avatar";
 import { savedRooms } from "./rooms";
+import { playSound } from "./sounds";
 
 const screens = async () => { const srcs = await T.getSources(); return { srcs, screens: srcs.filter((s: any) => s.type === "screen") }; };
 const firstLive = async () => { while (!get().lives.length) await sleep(500); return get().lives[0]; };
@@ -182,6 +183,17 @@ export async function runAutotest(kind: string) {
       await sleep(600); await T.shot("settings-sons");
       [...document.querySelectorAll("section")].find(s => s.textContent?.trim().startsWith("Atualizações"))?.scrollIntoView({ block: "center" });
       await sleep(600); await T.shot("settings-update");
+    } else if (kind === "soundszip") {
+      // Exportar e importar sons (.zip em TRANSMITADA_SOUNDS_ZIP no lugar da janela de arquivo): clica nos botões
+      set({ settingsOpen: true }); await sleep(1500);
+      const sec = [...document.querySelectorAll("section")].find(s => s.textContent?.trim().startsWith("Sons de aviso"));
+      sec?.scrollIntoView({ block: "center" });
+      const btn = (t: string) => [...(sec?.querySelectorAll("button") || [])].find(b => b.textContent?.includes(t)) as HTMLButtonElement | undefined;
+      const msg = () => sec?.querySelector("p.break-all")?.textContent || "(sem mensagem)";
+      btn("Exportar .zip")?.click(); await sleep(1500); log("SONS exportar:", msg());
+      btn("Importar .zip")?.click(); await sleep(1500); log("SONS importar:", msg());
+      await T.shot("sons-zip");
+      for (const x of ["entrou", "saiu", "alguem-transmitindo"] as const) { await playSound(x, true); await sleep(300); }
     } else if (kind === "themeedit") {
       set({ themeEditorOpen: true }); await sleep(1500); await T.shot("themeedit");
       (document.querySelectorAll("[data-slot='color-picker-trigger']")[8] as HTMLElement)?.click();

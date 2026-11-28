@@ -1,6 +1,7 @@
 // Transmitada — processo principal (Electron)
 "use strict";
-const { app, BrowserWindow, ipcMain, desktopCapturer, screen, MessageChannelMain, Menu, shell, clipboard, session, globalShortcut, Notification, Tray, nativeImage } = require("electron");
+const { app, BrowserWindow, ipcMain, desktopCapturer, screen, MessageChannelMain, Menu, shell, clipboard, session, globalShortcut, Notification, Tray, nativeImage, dialog } = require("electron");
+const { readZip, writeZip } = require("./zip");
 const path = require("path");
 const fs = require("fs");
 const { spawn, execFile } = require("child_process");
@@ -316,29 +317,92 @@ ipcMain.handle("sounds:get", (_e, name) => {
   }
   return null;
 });
+const soundsReadme = () => [   // reescrito a cada vez: a lista cresce quando entra som novo
+  "Sons próprios do Transmitada",
+  "",
+  "Coloque aqui um arquivo com um destes nomes para trocar o som que vem no app",
+  "(.wav, .mp3, .ogg, .opus, .flac ou .m4a, até 8 MB):",
+  "",
+  "  alguem-transmitindo  -> alguém começou a transmitir na sala",
+  "  voce-transmitindo    -> você entrou ao vivo",
+  "  voce-parou           -> você encerrou a transmissão",
+  "  entrou               -> alguém entrou na sala",
+  "  saiu                 -> alguém saiu da sala",
+  "  atualizacao          -> \"Procurar agora\" achou versão nova do app",
+  "",
+  "Exemplo: entrou.mp3. Apague o arquivo para voltar ao som padrão. Não precisa reiniciar o app.",
+  "",
+  "Para passar os seus sons para um amigo: Configurações > Sons de aviso > Exportar (gera um .zip).",
+  "Ele usa o Importar no app dele e escolhe esse .zip.",
+].join("\r\n");
 ipcMain.handle("sounds:folder", async () => {
   const dir = SOUNDS_DIR();
   try {
     fs.mkdirSync(dir, { recursive: true });
-    const readme = path.join(dir, "LEIA-ME.txt");
-    fs.writeFileSync(readme, [   // reescreve: a lista cresce quando entra som novo
-      "Sons próprios do Transmitada",
-      "",
-      "Coloque aqui um arquivo com um destes nomes para trocar o som que vem no app",
-      "(.wav, .mp3, .ogg, .opus, .flac ou .m4a, até 8 MB):",
-      "",
-      "  alguem-transmitindo  -> alguém começou a transmitir na sala",
-      "  voce-transmitindo    -> você entrou ao vivo",
-      "  voce-parou           -> você encerrou a transmissão",
-      "  entrou               -> alguém entrou na sala",
-      "  saiu                 -> alguém saiu da sala",
-      "  atualizacao          -> \"Procurar agora\" achou versão nova do app",
-      "",
-      "Exemplo: entrou.mp3. Apague o arquivo para voltar ao som padrão. Não precisa reiniciar o app.",
-    ].join("\r\n"));
+    fs.writeFileSync(path.join(dir, "LEIA-ME.txt"), soundsReadme());
   } catch (e) { return { ok: false, error: e.message }; }
   const err = await shell.openPath(dir);
   return { ok: !err, error: err || undefined };
+});
+// Exportar/importar os sons próprios num .zip (para passar para os amigos). Nos testes automáticos o caminho vem de
+// TRANSMITADA_SOUNDS_ZIP (exportar: _OUT, se tiver) em vez da janela de escolher arquivo.
+const MAX_SOUND = 8 * 1024 * 1024;
+const testZip = (out) => (process.env.TRANSMITADA_AUTOTEST && ((out && process.env.TRANSMITADA_SOUNDS_ZIP_OUT) || process.env.TRANSMITADA_SOUNDS_ZIP)) || "";
+function ownSounds() {
+  const out = [];
+  for (const name of SOUND_NAMES) for (const ext of SOUND_EXTS) {
+    const f = path.join(SOUNDS_DIR(), `${name}.${ext}`);
+    try { const st = fs.statSync(f); if (st.isFile() && st.size && st.size <= MAX_SOUND) { out.push({ name, ext, file: f }); break; } } catch {}
+  }
+  return out;
+}
+ipcMain.handle("sounds:export", async () => {
+  const own = ownSounds();
+  if (!own.length) return { ok: false, error: "Você ainda não tem sons próprios para exportar. Coloque os arquivos na pasta de sons primeiro." };
+  let file = testZip(true);
+  if (!file) {
+    const r = await dialog.showSaveDialog(win, { title: "Exportar sons", buttonLabel: "Exportar",
+      defaultPath: path.join(app.getPath("downloads"), "Sons do Transmitada.zip"), filters: [{ name: "Arquivo .zip", extensions: ["zip"] }] });
+    if (r.canceled || !r.filePath) return { ok: false, canceled: true };
+    file = r.filePath;
+  }
+  try {
+    const files = own.map(s => ({ name: `${s.name}.${s.ext}`, data: fs.readFileSync(s.file) }));
+    files.push({ name: "LEIA-ME.txt", data: Buffer.from(soundsReadme(), "utf8") });
+    fs.writeFileSync(file, writeZip(files));
+  } catch (e) { return { ok: false, error: "Não consegui salvar o .zip: " + e.message }; }
+  console.log(`[som] exportados ${own.length} som(ns)`);
+  return { ok: true, count: own.length, file };
+});
+ipcMain.handle("sounds:import", async () => {
+  let file = testZip();
+  if (!file) {
+    const r = await dialog.showOpenDialog(win, { title: "Importar sons", buttonLabel: "Importar", properties: ["openFile"],
+      filters: [{ name: "Arquivo .zip", extensions: ["zip"] }] });
+    if (r.canceled || !r.filePaths[0]) return { ok: false, canceled: true };
+    file = r.filePaths[0];
+  }
+  const found = new Map();   // nome do som -> { ext, entry }
+  try {
+    if (fs.statSync(file).size > 100 * 1024 * 1024) throw new Error("o arquivo é grande demais");
+    for (const e of readZip(fs.readFileSync(file))) {
+      if (e.dir || /(^|\/)__MACOSX\//.test(e.name)) continue;
+      const m = /^(.+)\.([a-z0-9]+)$/i.exec(path.posix.basename(e.name.replace(/\\/g, "/")));
+      if (!m) continue;
+      const name = m[1].toLowerCase(), ext = m[2].toLowerCase();
+      if (!SOUND_NAMES.includes(name) || !SOUND_EXTS.includes(ext) || !e.size || e.size > MAX_SOUND || found.has(name)) continue;
+      found.set(name, { ext, entry: e });
+    }
+    if (!found.size) return { ok: false, error: "Esse .zip não tem nenhum som do Transmitada (os nomes estão no LEIA-ME da pasta de sons)." };
+    const data = [...found].map(([name, { ext, entry }]) => ({ name, ext, buf: entry.read() }));   // lê tudo antes de trocar algum
+    fs.mkdirSync(SOUNDS_DIR(), { recursive: true });
+    for (const { name, ext, buf } of data) {
+      for (const x of SOUND_EXTS) try { fs.unlinkSync(path.join(SOUNDS_DIR(), `${name}.${x}`)); } catch {}
+      fs.writeFileSync(path.join(SOUNDS_DIR(), `${name}.${ext}`), buf);
+    }
+  } catch (e) { return { ok: false, error: "Não consegui importar: " + e.message }; }
+  console.log(`[som] importados ${found.size} som(ns): ${[...found.keys()].join(", ")}`);
+  return { ok: true, count: found.size, names: [...found.keys()] };
 });
 
 // ------------------------------------------------------------ Telas e janelas

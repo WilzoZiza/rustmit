@@ -53,7 +53,8 @@ Modos: `host`, `viewer`, `restart` (parar/iniciar/trocar codec), `alter` (altera
 (várias telas; `TRANSMITADA_SRC=4` no host completa 4 telas com janelas; o viewer testa as divisórias), `multilive`
 (assiste duas pessoas ao mesmo tempo: rodar dois `host` antes), `cursorview` (conta a seta no centro do vídeo recebido;
 rodar com um `host` e uma janela verde que esconde o cursor), `kick` + `kicktry` (dono tira alguém: servidor com
-`OWNER_LOCAL=1`, o `kick` entra por `127.0.0.1` e o `kicktry` pelo IP da rede local), `loginsettings`, `autostart` (clica no "Abrir junto com o Windows": liga/desliga a entrada de teste; rodar 2 vezes para limpar), `avatar` (rodar duas instâncias), `rooms` (começa na tela inicial; salas na porta do `TRANSMITADA_SERVER`, +100 ativa e
+`OWNER_LOCAL=1`, o `kick` entra por `127.0.0.1` e o `kicktry` pelo IP da rede local), `loginsettings`, `autostart` (clica no "Abrir junto com o Windows": liga/desliga a entrada de teste; rodar 2 vezes para limpar), `avatar` (rodar duas instâncias), `soundszip` (começa na tela inicial; clica em Exportar e Importar .zip:
+`TRANSMITADA_SOUNDS_ZIP` = .zip a importar, `TRANSMITADA_SOUNDS_ZIP_OUT` = onde exportar; sem `_OUT` exporta por cima do mesmo), `rooms` (começa na tela inicial; salas na porta do `TRANSMITADA_SERVER`, +100 ativa e
 +200 desligada; testa troca de sala e novidades: usar com `TRANSMITADA_UPDATE_URL` e `TRANSMITADA_NOTES_URL`),
 `update` (hospeda em teste e espera o aviso de versão nova, confere que nada baixa sozinho e clica em "Baixar": usar com
 `TRANSMITADA_UPDATE_URL` + `TRANSMITADA_HOST_TEST=1`), `hostpass` (hospeda e troca a senha; rodar um `viewer` com a senha
@@ -160,6 +161,10 @@ antiga junto: ele precisa cair e não voltar), `theater`, `picker`, `livepicker`
   nada de som em clique/hover. Padrões em `ui/public/sons/*.wav` (placeholders gerados por código); arquivo com o mesmo
   nome em `%APPDATA%\Transmitada\sons` substitui (IPC `sounds:get`). Sons de jogos (ex.: Cyberpunk) só nessa pasta
   local, nunca no repositório/instalador. Saída/volta em menos de 3 s (reconexão, troca de codec) não toca. Log: `[som]`.
+  Para passar os sons aos amigos: **Exportar .zip / Importar .zip** em Configurações → Sons de aviso (`sounds:export`/
+  `sounds:import` no `main.js`, zip sem dependências em `app/zip.js`; importar troca só os sons que estão no .zip e apaga
+  o mesmo som com outra extensão). Os "Sons da sala" (o servidor manda os sons de quem hospeda) foram deixados de lado a
+  pedido do usuário; o código está guardado na branch local `sons-sala`, sem testar.
   Som `atualizacao` só quando a pessoa clica em "Procurar agora" e acha versão nova (`checkUpdate`); a busca
   automática não toca (pedido do usuário). No PC do usuário ele é o "Wanted by NCPD" (som 12 do pacote).
 - Hospedar com as portas já em uso neste PC (outro Transmitada hospedando, até um perfil de teste): `busyPorts` no
