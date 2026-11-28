@@ -410,6 +410,29 @@ function ps(script, elevated) {
   });
 }
 function hostPorts(port, rtcPort) { return [["TCP", port], ["TCP", rtcPort], ["UDP", rtcPort]]; }
+// Testa se as portas estão livres NESTE PC antes de mexer no roteador. Se outro Transmitada (ou outro programa) já
+// usa as portas, abrir/fechar o mapeamento no roteador derruba quem está conectado no servidor que já existe.
+function portBusy(proto, port, host) {
+  return new Promise(resolve => {
+    const done = (busy, sock) => { try { sock.close(); } catch {} resolve(busy); };
+    if (proto === "UDP") {
+      const sock = require("dgram").createSocket("udp4");
+      sock.once("error", e => done(e.code === "EADDRINUSE" || e.code === "EACCES", sock));
+      sock.bind({ port, address: "0.0.0.0", exclusive: true }, () => done(false, sock));
+    } else {
+      const sock = require("net").createServer();
+      sock.once("error", e => done(e.code === "EADDRINUSE" || e.code === "EACCES", sock));
+      // sem host = "::" (IPv4 + IPv6), que é como o servidor escuta; com 0.0.0.0 o Windows deixava passar
+      sock.listen({ port, host, exclusive: true }, () => done(false, sock));
+    }
+  });
+}
+async function busyPorts(port, rtcPort) {
+  const out = [];
+  for (const [p, n] of hostPorts(port, rtcPort))
+    if (p === "UDP" ? await portBusy(p, n) : (await portBusy(p, n, undefined)) || (await portBusy(p, n, "0.0.0.0"))) out.push(`${n} (${p})`);
+  return out;
+}
 // Portas no roteador: nat.js fala direto com o roteador (UPnP/NAT-PMP). O componente do Windows (HNetCfg) fica
 // só como último recurso: ele depende de serviços do Windows e falhava em roteadores com UPnP ligado.
 const nat = require("./nat.js");
@@ -454,6 +477,13 @@ async function ensureFirewall() {
 const HOST_TEST = !!process.env.TRANSMITADA_HOST_TEST;
 async function startHosting({ password, port = +process.env.TRANSMITADA_HOST_PORT || DEFAULT_PORT, rtcPort = +process.env.TRANSMITADA_HOST_RTC || DEFAULT_RTC } = {}) {
   if (hosted) return hosted.info;
+  const busy = await busyPorts(port, rtcPort);
+  if (busy.length) {
+    console.log("[servidor] portas ocupadas neste PC:", busy.join(", "), "| roteador não foi mexido");
+    throw new Error(`as portas ${busy.join(", ")} já estão em uso neste PC. Provavelmente o Transmitada já está hospedando ` +
+      `(talvez escondido na bandeja) ou outro programa usa essas portas. Para entrar no servidor que já está ligado, use ` +
+      `"Entrar" com o servidor 127.0.0.1:${port}.`);
+  }
   const s = readSettings();
   password = password || s.hostPassword || crypto.randomBytes(6).toString("base64url");
   const lan = lanIp();
@@ -469,8 +499,16 @@ async function startHosting({ password, port = +process.env.TRANSMITADA_HOST_POR
   // O mediasoup precisa achar o worker fora do .asar
   process.env.MEDIASOUP_WORKER_BIN = workerBin();
   const { startServer } = require("./embedded-server.js");
-  const srv = await startServer({ noConfigFile: true, password, port, rtcPort, publicIp: pub || lan, lanIp: lan,
-    log: (...a) => console.log("[servidor]", ...a) });
+  let srv;
+  try {
+    srv = await startServer({ noConfigFile: true, password, port, rtcPort, publicIp: pub || lan, lanIp: lan,
+      log: (...a) => console.log("[servidor]", ...a) });
+  } catch (e) {
+    // não ligou: fecha as portas que acabou de abrir no roteador e deixa o próximo require começar do zero
+    await Promise.race([ports.close().catch(() => {}), new Promise(r => setTimeout(r, 4000))]);
+    delete require.cache[require.resolve("./embedded-server.js")];
+    throw e;
+  }
   const info = { running: true, publicIp: pub, lanIp: lan, port, rtcPort, password, upnp, firewall, address: `${pub || lan}:${port}`,
     nat: ports.nat, wanIp: ports.nat === "double" || ports.nat === "cgnat" ? ports.wanIp : undefined, gateway: ports.gateway || null, natWhy: ports.why || "" };
   hosted = { srv, info, ports };

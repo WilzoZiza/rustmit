@@ -158,3 +158,7 @@ antiga junto: ele precisa cair e não voltar), `theater`, `picker`, `livepicker`
   nada de som em clique/hover. Padrões em `ui/public/sons/*.wav` (placeholders gerados por código); arquivo com o mesmo
   nome em `%APPDATA%\Transmitada\sons` substitui (IPC `sounds:get`). Sons de jogos (ex.: Cyberpunk) só nessa pasta
   local, nunca no repositório/instalador. Saída/volta em menos de 3 s (reconexão, troca de codec) não toca. Log: `[som]`.
+- Hospedar com as portas já em uso neste PC (outro Transmitada hospedando, até um perfil de teste): `busyPorts` no
+  `startHosting` recusa ANTES de mexer no roteador. Antes, o `upnpAdd` (erro 718) apagava e recriava o mapeamento do
+  servidor que já existia e derrubava os amigos conectados. TCP é testado em `::` e `0.0.0.0` (o servidor escuta em
+  `::`; só com 0.0.0.0 o Windows deixava passar). Se o servidor não liga depois de abrir as portas, elas são fechadas.
