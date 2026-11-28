@@ -134,6 +134,12 @@ export async function runAutotest(kind: string) {
     } else if (kind === "livepicker") {
       const { screens: sc } = await screens();
       await startLive(sc[0]); await sleep(2500); openPicker(); await sleep(2500); await T.shot("livepicker");
+    } else if (kind === "loginsettings") {
+      // Configurações abertas na tela inicial (sem entrar numa sala): sem a seção da transmissão
+      await sleep(1500); await T.shot("login");
+      set({ settingsOpen: true }); await sleep(1200); await T.shot("login-settings");
+      const titles = [...document.querySelectorAll("section")].map(s => s.textContent?.trim().slice(0, 20));
+      log("LOGINSETTINGS seções:", titles.join(" | "));
     } else if (kind === "settings") {
       set({ settingsOpen: true }); await sleep(1500); await T.shot("settings");
       [...document.querySelectorAll("section")].find(s => s.textContent?.trim().startsWith("Sons de aviso"))?.scrollIntoView({ block: "center" });

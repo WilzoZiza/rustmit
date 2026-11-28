@@ -1,6 +1,6 @@
 import * as React from "react";
-import { SignIn, HardDrives, CircleNotch, Lock, User, Globe } from "@phosphor-icons/react";
-import { useApp } from "@/core/store";
+import { SignIn, HardDrives, CircleNotch, Lock, User, Globe, GearSix } from "@phosphor-icons/react";
+import { useApp, set } from "@/core/store";
 import { doLogin, doHost } from "@/core/session";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,6 +9,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
 import { VersionNotes } from "./Notes";
 import { LoginRooms } from "./Rooms";
+import { IconBtn } from "./bits";
 import type { RoomStatus } from "@/core/store";
 
 export function Login() {
@@ -46,6 +47,8 @@ export function Login() {
             <div className="flex items-baseline gap-2 text-xl font-bold leading-tight">Transmitada <VersionNotes className="font-normal" /></div>
             <div className="text-xs text-muted-foreground">Entre no servidor do seu grupo</div>
           </div>
+          {/* configurações gerais (ícone, sons, aparência, atalho...) já antes de entrar numa sala */}
+          <IconBtn icon={GearSix} label="Configurações" className="self-start" onClick={() => set({ settingsOpen: true })} />
         </div>
 
 

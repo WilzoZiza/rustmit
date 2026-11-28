@@ -33,6 +33,7 @@ export function Row({ label, children }: { label: React.ReactNode; children: Rea
 
 export function SettingsDialog() {
   const open = useApp(s => s.settingsOpen);
+  const inRoom = useApp(s => s.screen === "app");   // fora de uma sala, as opções da transmissão ficam escondidas
   return (
     <Dialog open={open} onOpenChange={(o) => set({ settingsOpen: o })}>
       <DialogContent className="chamfer glass flex max-h-[90vh] w-[min(600px,94vw)] max-w-none flex-col gap-4 sm:max-w-none">
@@ -43,7 +44,7 @@ export function SettingsDialog() {
         <div className="-mr-2 flex min-h-0 flex-col gap-4 overflow-y-auto pr-2">
           <ProfileSection />
           <WindowSection />
-          <StreamSection />
+          {inRoom && <StreamSection />}
           <SoundSection />
           <ShortcutSection />
           <AppearanceSection />
