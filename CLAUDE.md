@@ -39,6 +39,7 @@ npx tsc --noEmit -p tsconfig.json   # checar tipos (os erros em components/ui/ p
 ```
 - Helper de áudio: `cd audio-helper && dotnet publish -c Release -o ../app/resources/audio-helper`
   (feche instâncias do app antes: o .exe fica travado).
+- O repositório é LF: Python no Windows reescreve o arquivo inteiro com CRLF (abrir com `newline=""` ou em binário).
 - Instalador: gerar no **C:** (o D: já ficou cheio):
   `npx electron-builder --win nsis --publish never "-c.directories.output=$(cygpath -w "$LOCALAPPDATA")\transmitada-build"`
 
