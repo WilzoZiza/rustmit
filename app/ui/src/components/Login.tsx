@@ -41,7 +41,7 @@ export function Login() {
       <form onSubmit={(e) => { e.preventDefault(); doLogin(server, pass, nick, remember); }}
         className="chamfer glass flex w-[400px] flex-col gap-4 rounded-xl border p-7 shadow-2xl">
         <div className="flex items-center gap-3">
-          <img src="logo.png" className="chamfer-sm size-11 rounded-lg shadow-[0_0_18px_color-mix(in_srgb,var(--primary)_60%,transparent)]" />
+          <img src="logo-lucy.png" className="chamfer-sm size-11 rounded-lg object-cover shadow-[0_0_18px_color-mix(in_srgb,var(--primary)_60%,transparent)]" />
           <div className="flex-1">
             <div className="flex items-baseline gap-2 text-xl font-bold leading-tight">Transmitada <VersionNotes className="font-normal" /></div>
             <div className="text-xs text-muted-foreground">Entre no servidor do seu grupo</div>
