@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Keyboard, Palette, ArrowCircleUp, AppWindow, PencilSimple, Eraser, CircleNotch, CheckCircle, UserCircle, Cursor, ImageSquare, Trash, SpeakerHigh, Play, FolderOpen } from "@phosphor-icons/react";
+import { Keyboard, Palette, ArrowCircleUp, AppWindow, PencilSimple, Eraser, CircleNotch, CheckCircle, UserCircle, Cursor, ImageSquare, Trash, SpeakerHigh, Play, FolderOpen, GithubLogo } from "@phosphor-icons/react";
 import { useApp, set } from "@/core/store";
 import { saveSettings, S, editTheme, selectTheme } from "@/core/settings";
 import { applyShortcutSetting, checkUpdate, installUpdate, downloadUpdate } from "@/core/session";
@@ -242,6 +242,7 @@ function AppearanceSection() {
 }
 
 // ---------- atualizações ----------
+const REPO_URL = "https://github.com/WilzoZiza/transmitada";
 function UpdateSection() {
   const u = useApp(s => s.update), v = useApp(s => s.appInfo.version);
   const msg: Record<string, string> = {
@@ -257,6 +258,10 @@ function UpdateSection() {
         {u.state === "ready" ? <Button size="sm" onClick={installUpdate}>Reiniciar e atualizar</Button>
           : u.state === "available" ? <Button size="sm" onClick={downloadUpdate}>Baixar a {u.version}</Button>
           : <Button size="sm" variant="secondary" disabled={u.state === "checking" || u.state === "downloading" || u.state === "installing"} onClick={checkUpdate}>Procurar agora</Button>}
+      </div>
+      <div className="flex items-center gap-3">
+        <p className="flex-1 text-xs text-muted-foreground">Página do Transmitada no GitHub: o instalador mais novo, todas as versões e as novidades. Se a atualização der problema, baixe por lá.</p>
+        <Button size="sm" variant="secondary" className="chamfer-sm" onClick={() => window.open(REPO_URL)}><GithubLogo /> Abrir no GitHub</Button>
       </div>
     </Section>
   );

@@ -9,6 +9,7 @@ const os = require("os");
 const NAME = "Transmitada";
 const APP_ID = "br.transmitada.app";
 const DEFAULT_PORT = 7000, DEFAULT_RTC = 40000;
+const REPO_URL = "https://github.com/WilzoZiza/transmitada";   // instalador, versões e novidades
 
 // Perfis separados (permite abrir 2 instâncias para teste: --profile=teste)
 const profileArg = process.argv.find(a => a.startsWith("--profile="));
@@ -132,6 +133,8 @@ function trayMenu() {
     ...(upd && updateState.notes?.length ? [{ label: "O que muda na " + upd, submenu: notesMenu(updateState.notes) }] : []),
     { type: "separator" },
     { label: t.live ? "Encerrar transmissão" : "Começar transmissão", enabled: t.app, click: () => win?.webContents.send("shortcut:fired") },
+    { type: "separator" },
+    { label: "Página do " + NAME + " no GitHub", click: () => shell.openExternal(REPO_URL) },
     { type: "separator" },
     { label: "Sair", click: quitApp },
   ]);
