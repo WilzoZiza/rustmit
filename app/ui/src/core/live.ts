@@ -88,10 +88,21 @@ async function publish() {
   for (const x of L!.extras) await produceExtra(x);
 }
 
+// Usa os codecs que ESTE PC consegue ENVIAR (sendRtpCapabilities). O antigo `rtpCapabilities` é o de receber: um PC
+// que decodifica H264 mas não codifica (ou só codifica o perfil básico) dava "no matching codec found" ao transmitir.
+let warnedCodec = "";
 function pickCodec() {
   const q = S().q;
-  const codecs = L!.device.rtpCapabilities.codecs.filter((c: any) => c.kind === "video");
-  return codecs.find((c: any) => c.mimeType.toLowerCase() === q.codec.toLowerCase()) || codecs.find((c: any) => c.mimeType === "video/VP9") || codecs[0];
+  const codecs = (L!.device.sendRtpCapabilities?.codecs || L!.device.rtpCapabilities.codecs).filter((c: any) => c.kind === "video");
+  const by = (m: string) => codecs.find((c: any) => c.mimeType.toLowerCase() === m.toLowerCase());
+  const codec = by(q.codec) || by("video/VP9") || by("video/H264") || by("video/VP8") || codecs[0];
+  if (!codec) throw new Error("este PC não tem nenhum codec de vídeo para transmitir");
+  if (codec.mimeType.toLowerCase() !== q.codec.toLowerCase() && warnedCodec !== q.codec) {
+    warnedCodec = q.codec;
+    log("codec", q.codec, "não disponível para enviar neste PC; usando", codec.mimeType, "| envio:", codecs.map((c: any) => c.mimeType).join(","));
+    toast(`Este PC não consegue transmitir em ${q.codec.split("/")[1]}: usando ${codec.mimeType.split("/")[1]}.`, 6000);
+  }
+  return codec;
 }
 function encodings() {
   const q = S().q;
@@ -218,7 +229,7 @@ export async function changeSource(src: Source) {
   L.src = src;
   saveSettings({ lastSourceId: src.id });
   (L.track as any).contentHint = q.hint;
-  if (L.codec !== q.codec.split("/")[1]) { await produceVideo(); changed.push("codec " + L.codec); }
+  if (L.codec !== pickCodec().mimeType.split("/")[1]) { await produceVideo(); changed.push("codec " + L.codec); }
   else {
     try {
       const p = L.vProducer.rtpSender.getParameters();
