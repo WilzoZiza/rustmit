@@ -145,10 +145,10 @@ export function WatchPanel() {
         <MediaPlayerVolumeIndicator />
         {peopleOpen && <PeoplePanel onClose={() => setPeopleOpen(false)} bottom={strip.length > 0} />}
 
-        {/* modo teatro: sem a barra, só o volume no canto (some junto quando o mouse para; T ou Esc sai do teatro) */}
+        {/* modo teatro: sem a barra, só o botão de volume no canto; clicar nele abre o slider (some junto quando o mouse para; T ou Esc sai do teatro) */}
         {theater ? (
           <MediaPlayerControls className={cn("chamfer-sm glass absolute right-auto bottom-3 left-3 flex items-center rounded-xl border px-2 py-1.5", strip.length > 0 && "bottom-[130px]")}>
-            <MediaPlayerVolume sliderClassName="w-32" />
+            <MediaPlayerVolume clickToOpen sliderClassName="w-32" />
           </MediaPlayerControls>
         ) : (
         <MediaPlayerControls className={cn("chamfer-sm glass absolute inset-x-3 bottom-3 flex items-center gap-1.5 rounded-xl border px-3 py-2", strip.length > 0 && "bottom-[130px]")}>

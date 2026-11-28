@@ -90,7 +90,8 @@ antiga junto: ele precisa cair e não voltar), `theater`, `picker`, `livepicker`
 - Sliders do player (`media-player.tsx`): o `data-slider` (área de clique ampliada via `::before`) fica no
   `SliderPrimitive.Control`, não no `Root`. No Base UI o arraste é tratado no Control; com a camada no Root o volume
   não mexia com o mouse. Volume com `step={0.01}` (o 0.1 do Dice UI andava em "níveis"); `sliderClassName` muda só o
-  slider. Modo teatro: sem a barra, só o `MediaPlayerVolume` no canto inferior esquerdo (some com o mouse parado;
+  slider. Modo teatro: sem a barra, só o botão de volume no canto inferior esquerdo (`clickToOpen`: o clique abre/fecha o
+  slider em vez de tirar o som; mudo pelo M; some com o mouse parado;
   sai do teatro com T, Esc ou "Sair do modo teatro" no painel da sala). Autotest `theater` loga `TEATRO barra:`.
 - O CLI do shadcn importa `cn` de `"cn"` e ícones de `lucide-react`: o `vite.config.ts` aponta esses imports para
   `lib/utils.ts` e para a ponte `lib/lucide-phosphor.tsx` (ícones Phosphor).

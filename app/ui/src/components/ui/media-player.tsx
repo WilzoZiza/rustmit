@@ -2173,10 +2173,13 @@ interface MediaPlayerVolumeProps extends SliderPrimitive.Root.Props {
   expandable?: boolean;
   /** classes só do slider (o `className` vale para o contêiner e o slider) */
   sliderClassName?: string;
+  /** o botão abre/fecha o slider em vez de tirar o som (modo teatro; mudo pelo M) */
+  clickToOpen?: boolean;
 }
 
 function MediaPlayerVolume(props: MediaPlayerVolumeProps) {
-  const { expandable = false, className, sliderClassName, disabled, ...volumeProps } = props;
+  const { expandable = false, className, sliderClassName, clickToOpen = false, disabled, ...volumeProps } = props;
+  const [open, setOpen] = React.useState(false);
 
   const context = useMediaPlayerContext(VOLUME_NAME);
   const store = useStoreContext(VOLUME_NAME);
@@ -2242,7 +2245,7 @@ function MediaPlayerVolume(props: MediaPlayerVolumeProps) {
         "flex items-center group",
         expandable
           ? "gap-0 group-focus-within:gap-2 group-hover:gap-1.5"
-          : "gap-1.5",
+          : clickToOpen && !open ? "gap-0" : "gap-1.5",
         className,
       )}
     >
@@ -2251,7 +2254,8 @@ function MediaPlayerVolume(props: MediaPlayerVolumeProps) {
           id={volumeTriggerId}
           type="button"
           aria-controls={`${context.mediaId} ${sliderId}`}
-          aria-label={mediaMuted ? "Unmute" : "Mute"}
+          aria-label={clickToOpen ? (open ? "Fechar volume" : "Abrir volume") : mediaMuted ? "Unmute" : "Mute"}
+          aria-expanded={clickToOpen ? open : undefined}
           aria-pressed={mediaMuted}
           data-slot="media-player-volume-trigger"
           data-state={mediaMuted ? "on" : "off"}
@@ -2259,7 +2263,7 @@ function MediaPlayerVolume(props: MediaPlayerVolumeProps) {
           size="icon"
           className="size-8"
           disabled={isDisabled}
-          onClick={onMute}
+          onClick={clickToOpen ? () => setOpen((o) => !o) : onMute}
         >
           {mediaVolumeLevel === "off" || mediaMuted ? (
             <VolumeXIcon
@@ -2289,6 +2293,8 @@ function MediaPlayerVolume(props: MediaPlayerVolumeProps) {
             : "w-16",
           className,
           sliderClassName,
+          clickToOpen && "transition-[width,opacity] duration-200 ease-in-out",
+          clickToOpen && !open && "pointer-events-none w-0! opacity-0",
         )}
         disabled={isDisabled}
         value={[effectiveVolume]}

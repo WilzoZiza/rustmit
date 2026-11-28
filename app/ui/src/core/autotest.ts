@@ -76,6 +76,12 @@ export async function runAutotest(kind: string) {
       const vol = document.querySelector("[data-slot='media-player-volume'] input") as HTMLInputElement | null;
       log("TEATRO barra:", tb ? `${tb.offsetWidth}x${tb.offsetHeight}, ${tb.querySelectorAll("button").length} botão(ões)` : "sem barra", "| passo do volume:", vol?.step || "?");
       set({ roomOpen: false }); await sleep(800); wiggle(); await sleep(400); await T.shot("watch-teatro-sem-sala");
+      const volW = () => (document.querySelector("[data-slot='media-player-volume']") as HTMLElement | null)?.offsetWidth ?? -1;
+      const trig = document.querySelector("[data-slot='media-player-volume-trigger']") as HTMLElement | null;
+      const w0 = volW(); trig?.click(); await sleep(400); const w1 = volW(); wiggle(); await T.shot("watch-teatro-volume-aberto");
+      const muted = (document.querySelector("[data-slot='media-player-volume-trigger']") as HTMLElement | null)?.getAttribute("aria-pressed");
+      trig?.click(); await sleep(400);
+      log("TEATRO volume: fechado", w0, "px, aberto", w1, "px, fechado de novo", volW(), "px, mudo após clicar:", muted);
     } else if (kind === "restart") {
       const { screens: sc } = await screens();
       set({ audioEnabled: true });
