@@ -1,11 +1,12 @@
 import * as React from "react";
-import { Keyboard, Palette, ArrowCircleUp, AppWindow, PencilSimple, Eraser, CircleNotch, CheckCircle, UserCircle, Cursor, ImageSquare, Trash } from "@phosphor-icons/react";
+import { Keyboard, Palette, ArrowCircleUp, AppWindow, PencilSimple, Eraser, CircleNotch, CheckCircle, UserCircle, Cursor, ImageSquare, Trash, SpeakerHigh, Play, FolderOpen } from "@phosphor-icons/react";
 import { useApp, set } from "@/core/store";
 import { saveSettings, S, editTheme, selectTheme } from "@/core/settings";
 import { applyShortcutSetting, checkUpdate, installUpdate, downloadUpdate } from "@/core/session";
 import { THEMES, ACCENTS, CORNERS, currentTheme, applyAppearance } from "@/core/theme";
 import { T } from "@/core/util";
 import { chooseAvatar, setAvatar } from "@/core/avatar";
+import { SOUNDS, playSound, soundVolume } from "@/core/sounds";
 import { Avatar } from "./bits";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -43,6 +44,7 @@ export function SettingsDialog() {
           <ProfileSection />
           <WindowSection />
           <StreamSection />
+          <SoundSection />
           <ShortcutSection />
           <AppearanceSection />
           <UpdateSection />
@@ -79,6 +81,30 @@ function StreamSection() {
     <Section icon={Cursor} title="Cursor na transmissão">
       <Row label="Esconder a seta quando um jogo esconde o cursor"><Switch checked={s.hideGameCursor !== false} onCheckedChange={v => saveSettings({ hideGameCursor: v })} /></Row>
       <p className="text-xs text-muted-foreground">Sem isso, quem assiste vê uma seta parada no meio da tela do jogo. Quando o jogo some com o cursor, a seta do Windows fica transparente e a tela é recapturada (quem assiste vê um tranquinho rápido). A seta volta assim que o cursor aparece de novo.</p>
+    </Section>
+  );
+}
+
+// ---------- sons de aviso ----------
+function SoundSection() {
+  const s = useApp(st => st.settings);
+  const on = s.sounds !== false, vol = soundVolume();
+  const [err, setErr] = React.useState("");
+  return (
+    <Section icon={SpeakerHigh} title="Sons de aviso">
+      <Row label="Tocar um som quando alguém começar a transmitir e quando você entrar ou sair do ar"><Switch checked={on} onCheckedChange={v => saveSettings({ sounds: v })} /></Row>
+      <Row label="Também quando alguém entrar ou sair da sala"><Switch disabled={!on} checked={!!s.soundsPresence} onCheckedChange={v => saveSettings({ soundsPresence: v })} /></Row>
+      <Row label={`Volume: ${Math.round(vol * 100)}%`}>
+        <Slider className="w-[180px]" disabled={!on} min={0} max={1} step={0.05} value={[vol]} onValueChange={v => saveSettings({ soundVol: v[0] })} />
+      </Row>
+      <div className="flex flex-wrap gap-1.5">
+        {SOUNDS.map(x => <Button key={x.id} size="sm" variant="ghost" className="chamfer-sm h-7 px-2 text-xs" onClick={() => playSound(x.id, true)}><Play weight="fill" /> {x.label}</Button>)}
+      </div>
+      <div className="flex items-center gap-3">
+        <p className="flex-1 text-xs text-muted-foreground">Para usar os seus, coloque arquivos com os mesmos nomes na pasta de sons próprios (lá tem um LEIA-ME com a lista). Eles ficam só neste PC.</p>
+        <Button size="sm" variant="secondary" className="chamfer-sm" onClick={async () => { const r = await T.soundsFolder(); setErr(r?.ok ? "" : "Não consegui abrir a pasta: " + (r?.error || "erro")); }}><FolderOpen /> Abrir pasta</Button>
+      </div>
+      {err && <p className="text-xs text-destructive">{err}</p>}
     </Section>
   );
 }

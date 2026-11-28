@@ -48,4 +48,6 @@ contextBridge.exposeInMainWorld("transmitada", {
   hostStatus: () => ipcRenderer.invoke("host:status"),
   onHostChanged: (fn) => ipcRenderer.on("host:changed", (_e, d) => fn(d)),
   copy: (text) => ipcRenderer.invoke("clipboard:write", text),
+  soundGet: (name) => ipcRenderer.invoke("sounds:get", name),
+  soundsFolder: () => ipcRenderer.invoke("sounds:folder"),
 });

@@ -136,6 +136,8 @@ export async function runAutotest(kind: string) {
       await startLive(sc[0]); await sleep(2500); openPicker(); await sleep(2500); await T.shot("livepicker");
     } else if (kind === "settings") {
       set({ settingsOpen: true }); await sleep(1500); await T.shot("settings");
+      [...document.querySelectorAll("section")].find(s => s.textContent?.trim().startsWith("Sons de aviso"))?.scrollIntoView({ block: "center" });
+      await sleep(600); await T.shot("settings-sons");
     } else if (kind === "themeedit") {
       set({ themeEditorOpen: true }); await sleep(1500); await T.shot("themeedit");
       (document.querySelectorAll("[data-slot='color-picker-trigger']")[8] as HTMLElement)?.click();

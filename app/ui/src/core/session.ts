@@ -9,6 +9,7 @@ import { L, startLive, stopLive, restartLive, changeSource, addSource, recapture
 import { watchLive, leaveWatch, waitForNick, checkPending, watchingId } from "./watch";
 import { runAutotest } from "./autotest";
 import { rememberRoom } from "./rooms";
+import { usersChanged, livesChanged } from "./sounds";
 
 // ---------------------------------------------------------------- início
 export async function init() {
@@ -155,8 +156,8 @@ export async function stopHosting() {
 }
 
 // ---------------------------------------------------------------- presença
-conn.on("lives", (lives: any[]) => { set({ lives }); checkPending(lives); });
-conn.on("users", (users: any[]) => set({ users }));
+conn.on("lives", (lives: any[]) => { livesChanged(get().lives, lives); set({ lives }); checkPending(lives); });
+conn.on("users", (users: any[]) => { usersChanged(get().users, users); set({ users }); });
 conn.on("close", () => {
   set({ connected: false });
   toast("Conexão com o servidor caiu. Reconectando…", 6000, "error");

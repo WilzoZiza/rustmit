@@ -244,6 +244,48 @@ ipcMain.handle("app:info", () => ({ name: NAME, version: app.getVersion(), pid: 
 ipcMain.on("log", (_e, ...a) => console.log("[renderer]", ...a));
 ipcMain.handle("clipboard:write", (_e, text) => { clipboard.writeText(String(text)); return true; });
 
+// ------------------------------------------------------------ Sons próprios
+// Um arquivo em %APPDATA%\Transmitada\sons com o nome de um som (ex.: entrou.wav) substitui o som que vem no app.
+// Ficam só neste PC: nunca vão para o instalador nem para o git.
+const SOUND_NAMES = ["alguem-transmitindo", "voce-transmitindo", "voce-parou", "entrou", "saiu"];
+const SOUND_EXTS = ["wav", "mp3", "ogg", "opus", "flac", "m4a"];
+const SOUNDS_DIR = () => path.join(app.getPath("userData"), "sons");
+ipcMain.handle("sounds:get", (_e, name) => {
+  if (!SOUND_NAMES.includes(name)) return null;
+  for (const ext of SOUND_EXTS) {
+    const f = path.join(SOUNDS_DIR(), `${name}.${ext}`);
+    try {
+      const st = fs.statSync(f);
+      if (!st.isFile() || st.size > 8 * 1024 * 1024) continue;   // nada de música inteira
+      return { ext, stamp: `${st.size}-${st.mtimeMs}`, data: fs.readFileSync(f) };
+    } catch {}
+  }
+  return null;
+});
+ipcMain.handle("sounds:folder", async () => {
+  const dir = SOUNDS_DIR();
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    const readme = path.join(dir, "LEIA-ME.txt");
+    if (!fs.existsSync(readme)) fs.writeFileSync(readme, [
+      "Sons próprios do Transmitada",
+      "",
+      "Coloque aqui um arquivo com um destes nomes para trocar o som que vem no app",
+      "(.wav, .mp3, .ogg, .opus, .flac ou .m4a, até 8 MB):",
+      "",
+      "  alguem-transmitindo  -> alguém começou a transmitir na sala",
+      "  voce-transmitindo    -> você entrou ao vivo",
+      "  voce-parou           -> você encerrou a transmissão",
+      "  entrou               -> alguém entrou na sala",
+      "  saiu                 -> alguém saiu da sala",
+      "",
+      "Exemplo: entrou.mp3. Apague o arquivo para voltar ao som padrão. Não precisa reiniciar o app.",
+    ].join("\r\n"));
+  } catch (e) { return { ok: false, error: e.message }; }
+  const err = await shell.openPath(dir);
+  return { ok: !err, error: err || undefined };
+});
+
 // ------------------------------------------------------------ Telas e janelas
 async function getSourcesSafe() {
   const opts = { types: ["screen", "window"], thumbnailSize: { width: 400, height: 225 }, fetchWindowIcons: true };

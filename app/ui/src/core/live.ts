@@ -4,6 +4,7 @@ import { T, log, toast, fmtBits } from "./util";
 import { conn } from "./conn";
 import { get, set, setLive, type Source } from "./store";
 import { S, saveSettings } from "./settings";
+import { playSound } from "./sounds";
 import { ensureAudio, refreshAudioApps, syncCaptures, stopAllCaptures, mixTrack } from "./audio";
 
 export const MAX_SOURCES = 4;
@@ -62,6 +63,7 @@ export async function startLive(src: Source) {
     }, 4000),
   ];
   log("ao vivo", src.name, JSON.stringify(S().q));
+  playSound("voce-transmitindo");
 }
 
 async function publish() {
@@ -262,6 +264,7 @@ export async function changeSource(src: Source) {
 
 export async function stopLive() {
   if (!L) return;
+  if (L.liveId) playSound("voce-parou");   // só se chegou a ficar ao vivo
   L.timers?.forEach(clearInterval);
   try { await conn.req("stopLive"); } catch {}
   try { L.transport?.close(); } catch {}
