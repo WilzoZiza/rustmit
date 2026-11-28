@@ -22,6 +22,7 @@ resolução nativa até ~120 fps, servidor próprio (SFU) e atualização autom�
 | Pasta | O que é |
 |---|---|
 | `app/main.js` | Processo principal do Electron: janela, captura (DXGI), áudio por app (spawn do AudioHelper), servidor hospedado (UPnP + firewall), atualizador, atalho global, log |
+| `app/nat.js` | Abrir portas no roteador (UPnP direto via SSDP/SOAP, NAT-PMP, HNetCfg como último recurso) e diagnóstico da rede (CGNAT / dois roteadores) |
 | `app/preload.js` | Ponte `window.transmitada` (IPC) para a interface |
 | `app/ui/` | Interface React + Vite + Tailwind 4 + shadcn/Dice UI + Phosphor (build → `app/renderer-dist/`) |
 | `app/ui/src/core/` | Lógica sem tela: `conn` (WebSocket/login HMAC), `live` (transmitir, várias telas), `watch` (assistir, liga/desliga telas), `audio` (mixer), `session` (login, hospedar, seletor, atalho, update), `theme`, `settings`, `store` (zustand), `autotest` |
@@ -58,7 +59,8 @@ antiga junto: ele precisa cair e não voltar), `theater`, `picker`, `livepicker`
 - `TRANSMITADA_SHOT=<pasta>` salva prints (`T.shot("nome")` no autotest). `TRANSMITADA_ANIM=1` abre uma janela de
   animação para medir fps. `TRANSMITADA_UPDATE_URL` aponta o atualizador para um feed de teste
   (funciona até sem empacotar: cache separado `transmitada-updater-teste` e instalação só simulada);
-  `TRANSMITADA_UPDATE_AUTOCLICK=1` simula o clique na notificação de "atualização pronta" (app na bandeja).
+  `TRANSMITADA_NAT_FAKE=<cgnat|double|unknown|direct>,<0|1>` (com `TRANSMITADA_HOST_TEST=1`) simula a rede e se as portas
+  abriram; o modo `hostserver` salva o print `servidor` do cartão. `TRANSMITADA_UPDATE_AUTOCLICK=1` simula o clique na notificação de "atualização pronta" (app na bandeja).
 - Resultados ficam em `%APPDATA%\Transmitada-<perfil>\transmitada.log` (linhas `HOST`, `VIEWER`, `CICLO`, `MULTI`...).
   `interface caiu: crashed 143` e o erro de AudioContext no fim são só o `timeout` matando o processo.
 - Apagar os perfis de teste (`%APPDATA%\Transmitada-<perfil>`) depois.
@@ -141,3 +143,10 @@ antiga junto: ele precisa cair e não voltar), `theater`, `picker`, `livepicker`
   entra na lista (`savedRooms`).
 - Ícone do usuário: 96 px (corte no centro) em data URL em `settings.avatar`; vai no `login` e no `setAvatar`, e o
   servidor (feature `avatar`) repassa na lista `users`. O `Avatar` procura pelo apelido; servidor antigo = só você vê.
+- Portas do servidor hospedado (1.3.2+): `nat.js` fala direto com o roteador; o `HNetCfg.NATUPnP` do Windows falhava
+  com o UPnP do roteador ligado (depende de serviços/descoberta de rede). O IP WAN do roteador comparado com o público
+  dá `info.nat` (`direct`/`cgnat`/`double`/`unknown`); o cartão "Seu servidor" explica a causa e linka a página do
+  roteador (o `setWindowOpenHandler` só aceita `http://` para IP de rede local). IP público nunca vai para o log.
+  `stopHosting` espera fechar as portas antes de reabrir (troca de senha/IP).
+- Codec ao transmitir: escolher pelo `device.sendRtpCapabilities` (o `rtpCapabilities` é o de RECEBER). PC que
+  decodifica H264 mas não codifica dava "no matching codec found"; agora cai para VP9/H264/VP8 e avisa.

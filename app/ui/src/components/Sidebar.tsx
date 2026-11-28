@@ -69,7 +69,7 @@ export function Sidebar() {
       {host && (
         <div className="chamfer glass mt-3 flex flex-col gap-2 rounded-lg border p-2.5">
           <div className="flex items-center gap-2">
-            <HardDrives size={16} className={host.upnp && host.firewall ? "text-success" : "text-warning"} />
+            <HardDrives size={16} className={host.upnp && host.firewall && !hostBlocked(host) ? "text-success" : "text-warning"} />
             <b className="flex-1 text-sm">Seu servidor</b>
             <IconBtn icon={Power} label="Desligar o servidor (todos caem)" size={16} className="size-7"
               onClick={() => { if (confirm("Desligar o servidor? Todo mundo conectado nele vai cair.")) stopHosting(); }} />
@@ -176,10 +176,31 @@ function HostPassword({ current }: { current: string }) {
   );
 }
 
+// Rede que impede os outros de entrarem no servidor deste PC (o UPnP pode até ter funcionado)
+const hostBlocked = (host: HostInfo) => host.nat === "cgnat" || host.nat === "double";
+
 function HostNetworkNotes({ host }: { host: HostInfo }) {
-  const notes: string[] = [];
+  const notes: React.ReactNode[] = [];
+  const ports = `TCP ${host.port} e TCP/UDP ${host.rtcPort}`;
+  const routerLink = host.gateway
+    ? <> na página do roteador (<a href={`http://${host.gateway}/`} target="_blank" className="underline">{host.gateway}</a>)</>
+    : " na página do roteador";
   if (!host.publicIp) notes.push("Não descobri seu IP público.");
-  if (!host.upnp) notes.push(`O roteador não abriu as portas sozinho: abra TCP ${host.port} e TCP/UDP ${host.rtcPort} para ${host.lanIp}.`);
+  if (host.nat === "cgnat") {
+    notes.push(<>
+      Sua operadora divide o IP com outros clientes (CGNAT){host.wanIp ? `: o roteador recebe ${host.wanIp}` : ""}. Ninguém de fora
+      consegue entrar no servidor deste PC. Peça um IP público à operadora ou deixe outra pessoa hospedar.
+    </>);
+  } else if (host.nat === "double") {
+    notes.push(<>
+      Há dois roteadores em sequência{host.wanIp ? ` (o seu recebe ${host.wanIp} do modem da operadora)` : ""}. Abra {ports} também no
+      modem, apontando para o seu roteador, ou ponha o modem em modo bridge.
+    </>);
+    if (!host.upnp) notes.push(<>E no seu roteador: abra {ports} para {host.lanIp}{routerLink}.</>);
+  } else if (!host.upnp) {
+    const why = /nenhum roteador respondeu/.test(host.natWhy || "") ? " (UPnP desligado?)" : /recusou/.test(host.natWhy || "") ? " (ele recusou o pedido)" : "";
+    notes.push(<>O roteador não abriu as portas sozinho{why}: abra {ports} para {host.lanIp}{routerLink}.</>);
+  }
   if (!host.firewall) notes.push("Firewall do Windows sem regra: se ele perguntar, clique em Permitir.");
   if (!notes.length) return null;
   return (

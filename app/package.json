@@ -59,6 +59,7 @@
       "renderer-dist/**/*",
       "preload.js",
       "embedded-server.js",
+      "nat.js",
       "package.json"
     ],
     "extraResources": [

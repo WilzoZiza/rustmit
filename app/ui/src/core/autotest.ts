@@ -22,6 +22,7 @@ export async function runAutotest(kind: string) {
       log("fonte de teste:", want.type, want.name);
       set({ audioEnabled: true });
       await startLive(want);
+      if (kind === "hostserver") { await sleep(1500); await T.shot("servidor"); }   // cartão "Seu servidor" (com TRANSMITADA_NAT_FAKE)
     } else if (kind === "viewer") {
       await watchLive(await firstLive()); set({ statsOpen: true });
     } else if (kind === "cursorview") {

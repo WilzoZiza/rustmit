@@ -72,7 +72,9 @@ function createWindow() {
                       backgroundThrottling: false },
   });
   win.loadFile(path.join(__dirname, "renderer-dist", "index.html"));
-  win.webContents.setWindowOpenHandler(({ url }) => { if (url.startsWith("https://")) shell.openExternal(url); return { action: "deny" }; });
+  // https em geral; http só para a página do roteador (IP da rede local), usada no aviso de portas do servidor
+  const routerPage = (u) => /^http:\/\/(10|192\.168|172\.(1[6-9]|2\d|3[01]))\.[\d.]+\/?$/.test(u);
+  win.webContents.setWindowOpenHandler(({ url }) => { if (url.startsWith("https://") || routerPage(url)) shell.openExternal(url); return { action: "deny" }; });
   if (process.env.TRANSMITADA_DEVTOOLS) win.webContents.openDevTools({ mode: "detach" });
   // Depuração: salva capturas da janela (TRANSMITADA_SHOT=pasta)
   if (process.env.TRANSMITADA_SHOT) {
@@ -366,14 +368,23 @@ function ps(script, elevated) {
   });
 }
 function hostPorts(port, rtcPort) { return [["TCP", port], ["TCP", rtcPort], ["UDP", rtcPort]]; }
-async function upnpMap(lan, port, rtcPort) {
+// Portas no roteador: nat.js fala direto com o roteador (UPnP/NAT-PMP). O componente do Windows (HNetCfg) fica
+// só como último recurso: ele depende de serviços do Windows e falhava em roteadores com UPnP ligado.
+const nat = require("./nat.js");
+async function windowsUpnpMap(lan, port, rtcPort) {
   const lines = hostPorts(port, rtcPort).map(([p, n]) => `try { $m.Remove(${n},'${p}') } catch {}; $m.Add(${n},'${p}',${n},'${lan}',$true,'${NAME}') | Out-Null`);
   const r = await ps(`$n = New-Object -ComObject HNetCfg.NATUPnP; $m = $n.StaticPortMappingCollection; if ($m -eq $null) { 'sem-upnp'; exit }; ${lines.join("; ")}; 'ok'`);
-  return r.out.endsWith("ok");
+  if (!r.out.endsWith("ok")) return null;
+  return { close: async () => {
+    const del = hostPorts(port, rtcPort).map(([p, n]) => `try { $m.Remove(${n},'${p}') } catch {}`);
+    await ps(`$n = New-Object -ComObject HNetCfg.NATUPnP; $m = $n.StaticPortMappingCollection; if ($m -ne $null) { ${del.join("; ")} }`);
+  } };
 }
-async function upnpUnmap(port, rtcPort) {
-  const lines = hostPorts(port, rtcPort).map(([p, n]) => `try { $m.Remove(${n},'${p}') } catch {}`);
-  await ps(`$n = New-Object -ComObject HNetCfg.NATUPnP; $m = $n.StaticPortMappingCollection; if ($m -ne $null) { ${lines.join("; ")} }`);
+// Gateway (roteador) da placa de rede que tem o IP local
+async function gatewayIp(lan) {
+  const r = await ps(`$i = (Get-NetIPAddress -IPAddress '${lan}' -ErrorAction SilentlyContinue).InterfaceIndex; ` +
+    `(Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | Where-Object { -not $i -or $_.InterfaceIndex -eq $i } | Sort-Object RouteMetric | Select-Object -First 1).NextHop`);
+  return /^\d+\.\d+\.\d+\.\d+$/.test(r.out) && r.out !== "0.0.0.0" ? r.out : null;
 }
 const workerBin = () => path.join(__dirname.replace("app.asar", "app.asar.unpacked"), "node_modules", "mediasoup", "worker", "out", "Release", "mediasoup-worker.exe");
 
@@ -404,16 +415,23 @@ async function startHosting({ password, port = +process.env.TRANSMITADA_HOST_POR
   const s = readSettings();
   password = password || s.hostPassword || crypto.randomBytes(6).toString("base64url");
   const lan = lanIp();
-  const [pub, firewall] = await Promise.all([publicIp(), HOST_TEST || ensureFirewall()]);
-  const upnp = HOST_TEST ? false : await upnpMap(lan, port, rtcPort);
-  console.log("[servidor] UPnP", upnp ? "ok" : "não", "| IP público", pub ? "ok" : "desconhecido");
+  const [pub, firewall, gateway] = await Promise.all([publicIp(), HOST_TEST || ensureFirewall(), gatewayIp(lan)]);
+  // TRANSMITADA_HOST_TEST: não mexe no roteador; TRANSMITADA_NAT_FAKE=<nat>[,<porta aberta 0/1>] simula a rede
+  const fake = process.env.TRANSMITADA_NAT_FAKE;
+  const ports = HOST_TEST
+    ? { ok: fake ? fake.split(",")[1] === "1" : false, method: null, nat: fake ? fake.split(",")[0] : "unknown", why: fake ? "simulado" : "teste", gateway, close: async () => {} }
+    : await nat.openPorts({ lan, gateway, publicIp: pub, ports: hostPorts(port, rtcPort), desc: NAME,
+        windowsFallback: () => windowsUpnpMap(lan, port, rtcPort) });
+  const upnp = ports.ok;
+  console.log("[servidor] portas", upnp ? `ok (${ports.method})` : "não", "| rede", ports.nat, "| IP público", pub ? "ok" : "desconhecido");
   // O mediasoup precisa achar o worker fora do .asar
   process.env.MEDIASOUP_WORKER_BIN = workerBin();
   const { startServer } = require("./embedded-server.js");
   const srv = await startServer({ noConfigFile: true, password, port, rtcPort, publicIp: pub || lan, lanIp: lan,
     log: (...a) => console.log("[servidor]", ...a) });
-  const info = { running: true, publicIp: pub, lanIp: lan, port, rtcPort, password, upnp, firewall, address: `${pub || lan}:${port}` };
-  hosted = { srv, info };
+  const info = { running: true, publicIp: pub, lanIp: lan, port, rtcPort, password, upnp, firewall, address: `${pub || lan}:${port}`,
+    nat: ports.nat, wanIp: ports.nat === "double" || ports.nat === "cgnat" ? ports.wanIp : undefined, gateway: ports.gateway || null, natWhy: ports.why || "" };
+  hosted = { srv, info, ports };
   writeSettings({ ...readSettings(), hostEnabled: true, hostPassword: password });
   // Se a operadora trocar o IP, reinicia anunciando o novo
   clearInterval(ipWatch);
@@ -431,9 +449,10 @@ async function startHosting({ password, port = +process.env.TRANSMITADA_HOST_POR
 async function stopHosting(keepEnabled) {
   clearInterval(ipWatch);
   if (!hosted) return;
-  const { srv, info } = hosted; hosted = null;
+  const { srv, ports } = hosted; hosted = null;
   try { await srv.stop(); } catch (e) { console.warn(e); }
-  if (!HOST_TEST) upnpUnmap(info.port, info.rtcPort);
+  // espera fechar (máx. 4 s): ao reiniciar (senha/IP novo) as mesmas portas são abertas logo em seguida
+  await Promise.race([ports.close().catch(e => console.warn("[nat] fechar portas:", e.message)), new Promise(r => setTimeout(r, 4000))]);
   // o require fica em cache; limpa para poder iniciar de novo do zero
   delete require.cache[require.resolve("./embedded-server.js")];
   if (!keepEnabled) writeSettings({ ...readSettings(), hostEnabled: false });
