@@ -146,11 +146,15 @@ export function WatchPanel() {
         {peopleOpen && <PeoplePanel onClose={() => setPeopleOpen(false)} bottom={strip.length > 0} />}
 
         {/* modo teatro: sem a barra, só o botão de volume no canto; clicar nele abre o slider (some junto quando o mouse para; T ou Esc sai do teatro) */}
-        {theater ? (
+        {theater ? (<>
           <MediaPlayerControls className={cn("chamfer-sm glass absolute right-auto bottom-3 left-3 flex items-center rounded-xl border px-2 py-1.5", strip.length > 0 && "bottom-[130px]")}>
             <MediaPlayerVolume clickToOpen sliderClassName="w-32" />
           </MediaPlayerControls>
-        ) : (
+          {/* no canto oposto ao volume: sair do teatro sem precisar do Esc/T */}
+          <MediaPlayerControls className={cn("chamfer-sm glass absolute right-3 bottom-3 left-auto flex items-center rounded-xl border px-1.5 py-1.5", strip.length > 0 && "bottom-[130px]")}>
+            <Button variant="ghost" size="sm" className="chamfer-sm" data-slot="theater-exit" title="Sair do modo teatro (T ou Esc)" onClick={() => set({ theater: false })}><FilmSlate /> Sair do modo teatro</Button>
+          </MediaPlayerControls>
+        </>) : (
         <MediaPlayerControls className={cn("chamfer-sm glass absolute inset-x-3 bottom-3 flex items-center gap-1.5 rounded-xl border px-3 py-2", strip.length > 0 && "bottom-[130px]")}>
           <MediaPlayerVolume expandable />
           <div className="ml-2 flex min-w-0 flex-1 items-center gap-2">

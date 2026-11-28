@@ -92,7 +92,7 @@ antiga junto: ele precisa cair e não voltar), `theater`, `picker`, `livepicker`
   não mexia com o mouse. Volume com `step={0.01}` (o 0.1 do Dice UI andava em "níveis"); `sliderClassName` muda só o
   slider. Modo teatro: sem a barra, só o botão de volume no canto inferior esquerdo (`clickToOpen`: o clique abre/fecha o
   slider em vez de tirar o som; mudo pelo M; some com o mouse parado;
-  sai do teatro com T, Esc ou "Sair do modo teatro" no painel da sala). Autotest `theater` loga `TEATRO barra:`.
+  sai do teatro com T, Esc, o botão "Sair do modo teatro" no canto inferior direito ou o do painel da sala). Autotest `theater` loga `TEATRO barra:`.
 - O CLI do shadcn importa `cn` de `"cn"` e ícones de `lucide-react`: o `vite.config.ts` aponta esses imports para
   `lib/utils.ts` e para a ponte `lib/lucide-phosphor.tsx` (ícones Phosphor).
 - Atualização: o instalador assistido não reabre o app no modo silencioso; um "relançador" no `main.js` faz isso.

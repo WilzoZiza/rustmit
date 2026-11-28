@@ -82,6 +82,9 @@ export async function runAutotest(kind: string) {
       const muted = (document.querySelector("[data-slot='media-player-volume-trigger']") as HTMLElement | null)?.getAttribute("aria-pressed");
       trig?.click(); await sleep(400);
       log("TEATRO volume: fechado", w0, "px, aberto", w1, "px, fechado de novo", volW(), "px, mudo após clicar:", muted);
+      const ex = document.querySelector("[data-slot='theater-exit']") as HTMLElement | null;
+      log("TEATRO sair:", ex ? ex.textContent : "sem botão"); ex?.click(); await sleep(600);
+      log("TEATRO depois de clicar em sair:", get().theater ? "ainda no teatro" : "saiu do teatro");
     } else if (kind === "restart") {
       const { screens: sc } = await screens();
       set({ audioEnabled: true });
