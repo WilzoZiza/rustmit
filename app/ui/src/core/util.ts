@@ -7,7 +7,8 @@ export const fmtBits = (b: number) => (b >= 1e6 ? (b / 1e6).toFixed(1) + " Mbps"
 export const log = (...a: any[]) => T.log(...a);
 
 export function toast(msg: string, ms = 3500, kind: "info" | "success" | "error" = "info", action?: { label: string; onClick: () => void }, id?: string) {
-  const opts = { duration: ms, action, id };
+  // ms = Infinity: fica até a pessoa fechar (botão X), sem contagem de tempo
+  const opts = { duration: ms, action, id, closeButton: ms === Infinity };
   if (kind === "success") sonner.success(msg, opts);
   else if (kind === "error") sonner.error(msg, opts);
   else sonner(msg, opts);

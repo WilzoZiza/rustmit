@@ -194,6 +194,12 @@ export async function runAutotest(kind: string) {
       log("UPDATE aviso:", get().update.state, get().update.version);
       await sleep(4000); await T.shot("update-available");
       log("UPDATE depois de 4s sem clicar:", get().update.state, get().update.version);
+      // o aviso não some sozinho (antes eram 12 s): só pelo X
+      await sleep(10000);
+      const upToast = () => [...document.querySelectorAll("[data-sonner-toast]")].find(t => t.textContent?.includes("disponível"));
+      log("UPDATE aviso depois de 14s:", upToast() ? "na tela" : "sumiu");
+      (upToast()?.querySelector("[data-close-button]") as HTMLElement | null)?.click(); await sleep(800);
+      log("UPDATE aviso depois do X:", upToast() ? "na tela" : "fechado");
       // som só na busca feita pela pessoa: "Procurar agora" (o aviso automático acima não toca)
       { const { checkUpdate } = await import("./session"); await checkUpdate(); log("UPDATE procurou de novo:", get().update.state); }
       const btn = [...document.querySelectorAll("button")].find(b => b.textContent?.trim() === "Baixar") as HTMLElement | undefined;

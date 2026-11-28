@@ -278,11 +278,11 @@ function onUpdateStatus(u: any) {
   set({ update: u });
   if (u.state === "available" && u.version && toastedAvailable !== u.version && get().updateDismissed !== u.version) {
     toastedAvailable = u.version;
-    toast(`Versão ${u.version} disponível.`, 12000, "info", { label: "Baixar", onClick: () => downloadUpdate() }, "update-available");
+    toast(`Versão ${u.version} disponível.`, Infinity, "info", { label: "Baixar", onClick: () => downloadUpdate() }, "update-available");
   }
   if (u.state !== "available") dismissToast("update-available");
   if (u.state === "ready" && prev.state === "downloading") {   // só baixa quando a pessoa pede
-    toast(`Versão ${u.version} baixada. Reinicie para atualizar.`, 15000, "success", { label: "Reiniciar", onClick: () => installUpdate() });
+    toast(`Versão ${u.version} baixada. Reinicie para atualizar.`, Infinity, "success", { label: "Reiniciar", onClick: () => installUpdate() });
   }
 }
 // "Procurar agora": toca o som toda vez que a busca feita pela pessoa acha versão nova (a busca automática fica quieta)
