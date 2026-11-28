@@ -36,7 +36,7 @@ let lastAt = 0;
 export async function playSound(name: SoundName, test = false) {
   if (!test) {
     if (S().sounds === false) return;
-    if (SOUNDS.find(s => s.id === name)?.presence && !S().soundsPresence) return;
+    if (SOUNDS.find(s => s.id === name)?.presence && S().soundsPresence === false) return;   // ligado por padrão (1.3.8+)
     if (Date.now() - lastAt < 400) return;   // dois avisos juntos viram um só
   }
   lastAt = Date.now();

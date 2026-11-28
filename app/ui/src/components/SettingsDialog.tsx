@@ -94,7 +94,7 @@ function SoundSection() {
   return (
     <Section icon={SpeakerHigh} title="Sons de aviso">
       <Row label={"Tocar um som quando alguém começar a transmitir, quando você entrar ou sair do ar e quando “Procurar agora” achar versão nova"}><Switch checked={on} onCheckedChange={v => saveSettings({ sounds: v })} /></Row>
-      <Row label="Também quando alguém entrar ou sair da sala"><Switch disabled={!on} checked={!!s.soundsPresence} onCheckedChange={v => saveSettings({ soundsPresence: v })} /></Row>
+      <Row label="Também quando alguém entrar ou sair da sala"><Switch disabled={!on} checked={s.soundsPresence !== false} onCheckedChange={v => saveSettings({ soundsPresence: v })} /></Row>
       <Row label={`Volume: ${Math.round(vol * 100)}%`}>
         <Slider className="w-[180px]" disabled={!on} min={0} max={1} step={0.05} value={[vol]} onValueChange={v => saveSettings({ soundVol: v[0] })} />
       </Row>
