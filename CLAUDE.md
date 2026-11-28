@@ -135,7 +135,7 @@ antiga junto: ele precisa cair e não voltar), `theater`, `picker`, `livepicker`
   helper só deixa a seta transparente se a janela em primeiro plano for uma janela transmitida ou estiver num monitor
   transmitido. Log: `[cursor] alvos:`, `jogo escondeu o cursor`, `seta devolvida`.
 - Atualizador (1.3.1+): `autoDownload = false`. Achou versão nova → estado `available` (cartão na barra lateral com
-  "Baixar"/"Agora não", aviso na interface (sem tempo: fica até fechar no X; `toast(..., Infinity)` liga o X), item "Baixar a versão X" na bandeja, notificação se a janela estiver
+  "Baixar"/"Agora não", aviso na interface (some em 12 s, com X para fechar antes: último parâmetro `closable` do `toast`), item "Baixar a versão X" na bandeja, notificação se a janela estiver
   escondida). "Baixar" (`update:download`) procura de novo e baixa a mais recente; se saiu uma versão depois da já
   baixada, `autoInstallOnAppQuit` desliga até baixar a nova. Baixada → `ready` e aviso pedindo para reiniciar.
 - Senha do servidor hospedado: `host:password` reinicia o servidor nas mesmas portas com a senha nova (todos caem, a
