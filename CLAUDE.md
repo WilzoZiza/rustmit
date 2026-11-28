@@ -150,3 +150,6 @@ antiga junto: ele precisa cair e não voltar), `theater`, `picker`, `livepicker`
   `stopHosting` espera fechar as portas antes de reabrir (troca de senha/IP).
 - Codec ao transmitir: escolher pelo `device.sendRtpCapabilities` (o `rtpCapabilities` é o de RECEBER). PC que
   decodifica H264 mas não codifica dava "no matching codec found"; agora cai para VP9/H264/VP8 e avisa.
+- Atualizador (1.3.3+): `FreshGitHubProvider` (`main.js`) descobre a última versão pelo redirecionamento de
+  `releases/latest/download/latest.yml` (sem cache). O `github.com/<repo>/releases/latest` padrão do electron-updater
+  ficou minutos respondendo a versão antiga depois da release da 1.3.2 ("Procurar atualização" não achava nada).

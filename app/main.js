@@ -527,6 +527,24 @@ ipcMain.on("notify", (_e, { title, body }) => { try { const n = new Notification
 // estava baixada e saiu outra, baixa a nova). Baixada, pede para reiniciar; se a pessoa não reiniciar, instala
 // ao fechar o app (só se a baixada ainda for a mais recente).
 const { autoUpdater } = require("electron-updater");
+// O GitHubProvider descobre a última versão por github.com/<repo>/releases/latest, que o GitHub guarda em cache
+// por alguns minutos (logo depois da 1.3.2 sair, ainda respondia 1.3.1 e "Procurar atualização" não achava nada).
+// O redirecionamento de releases/latest/download/latest.yml vem sem cache: pega a versão por ele e, se falhar,
+// volta ao jeito normal. O resto (blockmap, notas de todas as versões) continua sendo do GitHubProvider.
+const GH_OWNER = "WilzoZiza", GH_REPO = "transmitada";
+const { GitHubProvider } = require("electron-updater/out/providers/GitHubProvider");
+class FreshGitHubProvider extends GitHubProvider {
+  async getLatestTagName(cancellationToken) {
+    try {
+      const r = await fetch(`https://github.com/${GH_OWNER}/${GH_REPO}/releases/latest/download/latest.yml`,
+        { method: "HEAD", redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(10000) });
+      const tag = (/\/releases\/download\/([^/]+)\/latest\.yml/.exec(r.headers.get("location") || "") || [])[1];
+      if (tag) return decodeURIComponent(tag);
+      console.warn("[update] sem redirecionamento do latest.yml (HTTP " + r.status + "), usando o jeito padrão");
+    } catch (e) { console.warn("[update] latest.yml direto falhou:", e.message); }
+    return super.getLatestTagName(cancellationToken);
+  }
+}
 let updateState = { state: "idle" };
 let downloadedVersion = "", fetchingLatest = false;
 function sendUpdate(s) {
@@ -542,6 +560,7 @@ function setupUpdater() {
   const testFeed = process.env.TRANSMITADA_UPDATE_URL;
   if (!testFeed && (!app.isPackaged || isTestProfile)) { updateState = { state: "dev" }; return; }
   if (testFeed) autoUpdater.setFeedURL({ provider: "generic", url: testFeed });
+  else autoUpdater.setFeedURL({ provider: "custom", updateProvider: FreshGitHubProvider, owner: GH_OWNER, repo: GH_REPO });
   if (!app.isPackaged) {
     // Teste sem empacotar (electron.exe .): config do atualizador no perfil de teste, com cache separado do
     // app instalado (senão o instalador de teste iria para a fila do app de verdade). Nunca instala nada.
