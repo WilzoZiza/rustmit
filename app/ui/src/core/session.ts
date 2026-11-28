@@ -44,7 +44,7 @@ export async function init() {
   set({ screen: "login" });
   if (appInfo.autotest === "fpsbench") return runAutotest("fpsbench");
   const nick = s.nick || "";
-  if (appInfo.autotest === "rooms" || appInfo.autotest === "loginsettings") return runAutotest(appInfo.autotest);   // começam na tela inicial
+  if (appInfo.autotest === "rooms" || appInfo.autotest === "loginsettings" || appInfo.autotest === "autostart") return runAutotest(appInfo.autotest);   // começam na tela inicial
   if (["hostserver", "hostpass", "update"].includes(appInfo.autotest)) return doHost("dono-" + Math.random().toString(36).slice(2, 5));
   if (appInfo.autotest) return doLogin(appInfo.autotestServer, appInfo.autotestPassword, appInfo.autotest + "-" + Math.random().toString(36).slice(2, 5), false);
   if (s.hostEnabled && s.autoLogin && nick) doHost(nick);

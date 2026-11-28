@@ -52,7 +52,7 @@ Modos: `host`, `viewer`, `restart` (parar/iniciar/trocar codec), `alter` (altera
 (várias telas; `TRANSMITADA_SRC=4` no host completa 4 telas com janelas; o viewer testa as divisórias), `multilive`
 (assiste duas pessoas ao mesmo tempo: rodar dois `host` antes), `cursorview` (conta a seta no centro do vídeo recebido;
 rodar com um `host` e uma janela verde que esconde o cursor), `kick` + `kicktry` (dono tira alguém: servidor com
-`OWNER_LOCAL=1`, o `kick` entra por `127.0.0.1` e o `kicktry` pelo IP da rede local), `loginsettings`, `avatar` (rodar duas instâncias), `rooms` (começa na tela inicial; salas na porta do `TRANSMITADA_SERVER`, +100 ativa e
+`OWNER_LOCAL=1`, o `kick` entra por `127.0.0.1` e o `kicktry` pelo IP da rede local), `loginsettings`, `autostart` (clica no "Abrir junto com o Windows": liga/desliga a entrada de teste; rodar 2 vezes para limpar), `avatar` (rodar duas instâncias), `rooms` (começa na tela inicial; salas na porta do `TRANSMITADA_SERVER`, +100 ativa e
 +200 desligada; testa troca de sala e novidades: usar com `TRANSMITADA_UPDATE_URL` e `TRANSMITADA_NOTES_URL`),
 `update` (hospeda em teste e espera o aviso de versão nova, confere que nada baixa sozinho e clica em "Baixar": usar com
 `TRANSMITADA_UPDATE_URL` + `TRANSMITADA_HOST_TEST=1`), `hostpass` (hospeda e troca a senha; rodar um `viewer` com a senha
@@ -170,3 +170,10 @@ antiga junto: ele precisa cair e não voltar), `theater`, `picker`, `livepicker`
   traz `owner` (coroa na lista de online). Pedido `kick { id }` → o tirado recebe `removed` { by }, volta para a tela
   inicial sem reconectar. **Sem bloqueio** para voltar (pedido do usuário): pode entrar de novo na hora. O app 1.3.3 não
   conhece `removed` e reconecta sozinho. O handler de `close` ignora saídas de propósito (`conn.wanted` falso).
+- Iniciar com o Windows: entrada em `HKCU\...\CurrentVersion\Run` com o nome `Transmitada` (perfil de teste =
+  `Transmitada-<perfil>`, app sem empacotar = `Transmitada-dev`: nunca mexer na do app instalado) e o argumento
+  `--autostart` (abre escondido na bandeja se `closeToTray`; com `autoLogin` entra/hospeda sozinho). O estado vem do
+  próprio registro (`reg query`; o `getLoginItemSettings` do Electron só acha a entrada com o nome padrão = AppUserModelId),
+  incluindo "desativado no Gerenciador de Tarefas" (`StartupApproved\Run`, primeiro byte ímpar). Não pôr aspas nos
+  `args` do `setLoginItemSettings` (o Electron já põe). `build/installer.nsh` apaga a entrada só na desinstalação de
+  verdade (`${isUpdated}` falso), nunca na troca de versão do atualizador. Log: `[inicio]`.

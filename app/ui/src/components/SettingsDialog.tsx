@@ -112,10 +112,20 @@ function SoundSection() {
 
 function WindowSection() {
   const s = useApp(st => st.settings);
+  // Estado real da entrada de inicialização do Windows (pode ter sido desligada pelo Gerenciador de Tarefas)
+  const [auto, setAuto] = React.useState<{ on: boolean; blocked: boolean } | null>(null);
+  React.useEffect(() => { T.autostartGet?.().then(setAuto).catch(() => {}); }, []);
+  const toggleAuto = async (v: boolean) => { setAuto(a => ({ on: v, blocked: !!a?.blocked && v })); setAuto(await T.autostartSet(v)); };
+  const tray = s.closeToTray !== false;
   return (
     <Section icon={AppWindow} title="Janela">
-      <Row label="Ao fechar a janela, continuar aberto na bandeja do Windows"><Switch checked={s.closeToTray !== false} onCheckedChange={v => saveSettings({ closeToTray: v })} /></Row>
+      <Row label="Ao fechar a janela, continuar aberto na bandeja do Windows"><Switch checked={tray} onCheckedChange={v => saveSettings({ closeToTray: v })} /></Row>
       <p className="text-xs text-muted-foreground">A transmissão, o servidor e o player continuam funcionando. Para abrir de novo, clique no ícone perto do relógio; para fechar de vez, clique com o botão direito nele e escolha Sair.</p>
+      <Row label="Abrir junto com o Windows"><Switch disabled={!auto} checked={!!auto?.on} onCheckedChange={toggleAuto} /></Row>
+      <p className="text-xs text-muted-foreground">
+        {tray ? "Abre escondido na bandeja" : "Abre a janela"}{s.autoLogin ? (s.hostEnabled ? " e já liga o seu servidor." : " e já entra na última sala.") : ". Para entrar sozinho na sala, marque “Lembrar” ao entrar."}
+      </p>
+      {auto?.blocked && <p className="text-xs text-destructive">Está desativado no Gerenciador de Tarefas (Aplicativos de inicialização). Desligue e ligue aqui para ativar de novo.</p>}
     </Section>
   );
 }

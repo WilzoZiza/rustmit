@@ -68,6 +68,7 @@ function createWindow() {
   win = new BrowserWindow({
     width: 1280, height: 800, minWidth: 900, minHeight: 600,
     backgroundColor: "#0a0612", title: NAME, autoHideMenuBar: true, icon: path.join(__dirname, "build", "icon.ico"),
+    show: !startHidden(),   // aberto junto com o Windows: começa na bandeja
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false,
                       backgroundThrottling: false },
   });
@@ -166,6 +167,52 @@ function createTray() {
 }
 ipcMain.on("tray:state", (_e, s) => { trayState = { ...trayState, ...s }; updateTray(); syncCursorGuard(); sendCursorTargets(); });
 
+// ------------------------------------------------------------ Iniciar com o Windows
+// Entrada em HKCU\...\Run (a mesma que o Gerenciador de Tarefas mostra em "Aplicativos de inicialização"). O
+// próprio registro é a fonte da verdade: a pessoa pode desligar por lá. Aberto assim (--autostart), o app vai
+// direto para a bandeja e entra sozinho na sala (se "lembrar" estiver ligado). Perfis de teste e o app sem
+// empacotar usam outro nome de entrada, para nunca mexer na do app instalado.
+const startedAtLogin = process.argv.includes("--autostart");
+const startHidden = () => startedAtLogin && readSettings().closeToTray !== false;   // sem bandeja: abre a janela normal
+const loginProfile = profileArg ? profileArg.split("=")[1] : (app.isPackaged ? "" : "dev");
+const loginName = loginProfile ? `${NAME}-${loginProfile}` : NAME;
+const loginArgs = () => [...(app.isPackaged ? [] : [app.getAppPath()]), ...(profileArg ? [profileArg] : []), "--autostart"];
+const RUN_KEY = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+const APPROVED_KEY = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run";
+// Lê o registro direto: o getLoginItemSettings do Electron só reconhece a entrada com o nome padrão dele
+function regValue(key, name) {
+  return new Promise(res => execFile("reg", ["query", key, "/v", name], { windowsHide: true }, (err, out) => {
+    if (err) return res(null);
+    const m = String(out).split(/\r?\n/).map(l => l.match(/^\s+(.+?)\s+REG_\w+\s+(.*)$/)).find(x => x && x[1] === name);
+    res(m ? m[2].trim() : null);
+  }));
+}
+async function autostartState() {
+  const cmd = await regValue(RUN_KEY, loginName);
+  if (!cmd) return { on: false, blocked: false, cmd: "" };
+  const approved = await regValue(APPROVED_KEY, loginName);   // binário: 02... = ativo, 03... = desativado
+  return { on: true, blocked: !!approved && parseInt(approved.slice(0, 2), 16) % 2 === 1, cmd };
+}
+const loginItem = (on, enabled = true) => ({ openAtLogin: on, path: process.execPath, args: loginArgs(), name: loginName, enabled });
+async function setAutostart(on) {
+  app.setLoginItemSettings(loginItem(!!on));
+  const st = await autostartState();
+  console.log(`[inicio] iniciar com o Windows: ${st.on ? "ligado" : "desligado"} (${loginName})`);
+  return { on: st.on, blocked: st.blocked };
+}
+ipcMain.handle("autostart:get", async () => { const st = await autostartState(); return { on: st.on, blocked: st.blocked }; });
+ipcMain.handle("autostart:set", (_e, on) => setAutostart(on));
+// App mudou de pasta (reinstalado em outro lugar): a entrada com o nosso nome aponta para o .exe antigo
+app.whenReady().then(async () => {
+  try {
+    const st = await autostartState();
+    if (st.on && !st.cmd.toLowerCase().startsWith(`"${process.execPath.toLowerCase()}"`)) {
+      app.setLoginItemSettings(loginItem(true, !st.blocked));
+      console.log("[inicio] entrada de inicialização atualizada para a pasta nova");
+    }
+  } catch (e) { console.warn("[inicio]", e.message); }
+});
+
 // ------------------------------------------------------------ Cursor escondido por jogos
 // Quando um jogo esconde o cursor, a captura do Chromium desenha a seta padrão no lugar (parada no meio da
 // tela). Enquanto transmite, o helper deixa a seta do sistema transparente nesses momentos e avisa a
@@ -230,7 +277,11 @@ function restoreCursor() {
 app.whenReady().then(restoreCursor);
 app.on("before-quit", () => { if (cursorGuard) try { cursorGuard.stdin.end(); } catch {} });
 if (process.platform === "win32") app.setAppUserModelId(APP_ID);
-app.whenReady().then(() => { setupDisplayMedia(); createWindow(); createTray(); if (process.env.TRANSMITADA_ANIM) createAnimWindow(); });
+app.whenReady().then(() => {
+  setupDisplayMedia(); createWindow(); createTray();
+  if (startHidden()) { console.log("[inicio] aberto junto com o Windows: na bandeja"); if (!tray) win?.show(); }
+  if (process.env.TRANSMITADA_ANIM) createAnimWindow();
+});
 app.on("window-all-closed", () => app.quit());
 
 // ------------------------------------------------------------ IPC básicos

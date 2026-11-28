@@ -166,6 +166,16 @@ export async function runAutotest(kind: string) {
       set({ settingsOpen: true }); await sleep(1200); await T.shot("login-settings");
       const titles = [...document.querySelectorAll("section")].map(s => s.textContent?.trim().slice(0, 20));
       log("LOGINSETTINGS seções:", titles.join(" | "));
+    } else if (kind === "autostart") {
+      // Clica no "Abrir junto com o Windows" (liga se estiver desligado e vice-versa); usar com --profile de teste
+      log("AUTOSTART antes:", JSON.stringify(await T.autostartGet()), "janela visível:", document.visibilityState);
+      set({ settingsOpen: true }); await sleep(1500);
+      const row = [...document.querySelectorAll("section")].find(s => s.textContent?.trim().startsWith("Janela"));
+      row?.scrollIntoView({ block: "center" }); await sleep(600);
+      const sw = [...(row?.querySelectorAll("[role='switch']") || [])][1] as HTMLElement | undefined;
+      sw?.click(); await sleep(1200);
+      log("AUTOSTART depois:", JSON.stringify(await T.autostartGet()), "interruptor:", sw?.getAttribute("aria-checked"));
+      await T.shot("autostart");
     } else if (kind === "settings") {
       set({ settingsOpen: true }); await sleep(1500); await T.shot("settings");
       [...document.querySelectorAll("section")].find(s => s.textContent?.trim().startsWith("Sons de aviso"))?.scrollIntoView({ block: "center" });
