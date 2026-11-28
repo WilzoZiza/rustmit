@@ -33,6 +33,7 @@ function loadConfig() {
   if (process.env.PUBLIC_IP) cfg.publicIp = process.env.PUBLIC_IP;
   if (process.env.LAN_IP) cfg.lanIp = process.env.LAN_IP;
   if (process.env.IPV6) cfg.ipv6 = process.env.IPV6;
+  if (process.env.OWNER_LOCAL) cfg.ownerLocal = true;   // quem conecta pelo próprio PC é o dono (testes; o app hospedado já liga)
   return cfg;
 }
 let cfg = {};
@@ -102,7 +103,7 @@ function cleanAvatar(a) {
   a = String(a || "");
   return a.length <= MAX_AVATAR && /^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(a) ? a : null;
 }
-function usersList() { return [...clients.values()].filter(c => c.authed).map(c => ({ id: c.id, nick: c.nick, avatar: c.avatar || null, live: !!c.liveId,
+function usersList() { return [...clients.values()].filter(c => c.authed).map(c => ({ id: c.id, nick: c.nick, avatar: c.avatar || null, owner: !!c.owner, live: !!c.liveId,
   watching: [...c.watching][0] || null, watchingAll: [...c.watching] })); }
 function pushPresence() { broadcast("lives", livesList()); broadcast("users", usersList()); }
 
@@ -173,6 +174,10 @@ function dropDuplicates(c) {
   }
 }
 
+// Tirar da sala: só o dono (quem hospeda o servidor no próprio PC, conectado pelo próprio PC). Sem bloqueio:
+// quem foi tirado pode entrar de novo quando quiser (a pedido do usuário). O app 1.3.4+ não reconecta sozinho.
+const isLoopback = ip => /^(::1|127\.|::ffff:127\.)/.test(ip || "");
+
 // ---------------------------------------------------------------- métodos
 function checkProof(c, proof) {
   const expected = crypto.createHmac("sha256", cfg.password).update(c.nonce).digest();
@@ -185,10 +190,11 @@ const methods = {
     nick = String(nick || "").trim().slice(0, 24);
     if (!nick) throw new Error("Escolha um apelido");
     c.nick = nick; c.authed = true; c.cid = cid ? String(cid).slice(0, 40) : null; c.avatar = cleanAvatar(avatar);
+    c.owner = !!cfg.ownerLocal && isLoopback(c.ip);
     log(`entrou: ${nick} (v${version || "?"})`);
     dropDuplicates(c);
     setTimeout(pushPresence, 0);
-    return { id: c.id, lives: livesList(), users: usersList(), rtpCapabilities: null, features: ["multiwatch", "avatar", "peek"] };
+    return { id: c.id, owner: c.owner, lives: livesList(), users: usersList(), rtpCapabilities: null, features: ["multiwatch", "avatar", "peek", "kick"] };
   },
   // Espiar a sala sem entrar (seletor de salas do app): quem está online e quem está ao vivo. Pede a senha
   // (a mesma prova do login), não aparece para ninguém e a conexão é fechada pelo app logo depois.
@@ -196,6 +202,20 @@ const methods = {
     checkProof(c, proof);
     const users = [...clients.values()].filter(x => x.authed);
     return { users: users.map(x => x.nick), lives: livesList().map(l => ({ nick: l.nick, title: l.title || "" })) };
+  },
+  async kick(c, { id }) {
+    if (!c.owner) throw new Error("Só o dono da sala pode tirar alguém");
+    const t = [...clients.values()].find(x => x.authed && x.id === id);
+    if (!t) throw new Error("Essa pessoa já saiu");
+    if (t === c || t.owner) throw new Error("Não dá para tirar o dono da sala");
+    log(`${c.nick} tirou ${t.nick} da sala`);
+    notify(t.ws, "removed", { by: c.nick });
+    t.authed = false;   // sai da lista na hora
+    if (t.liveId) endLive(t.liveId, "tirado da sala");
+    if (t.watching.size) leaveWatch(t);
+    pushPresence();
+    setTimeout(() => { try { t.ws.close(4001, "tirado"); } catch {} }, 300);
+    return true;
   },
   async setAvatar(c, { avatar }) {
     if (avatar && !cleanAvatar(avatar)) throw new Error("Imagem inválida ou grande demais");

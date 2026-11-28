@@ -1,7 +1,8 @@
 import * as React from "react";
-import { Broadcast, RadioButton, UsersThree, Eye, GearSix, SignOut, HardDrives, Copy, Power, ArrowCircleUp, CircleNotch, Monitor, Plus, PencilSimple, X, Key } from "@phosphor-icons/react";
+import { Broadcast, RadioButton, UsersThree, Eye, GearSix, SignOut, HardDrives, Copy, Power, ArrowCircleUp, CircleNotch, Monitor, Plus, PencilSimple, X, Key, UserMinus, Crown } from "@phosphor-icons/react";
 import { useApp, set, type HostInfo } from "@/core/store";
-import { openPicker, copyInvite, stopHosting, logout, installUpdate, downloadUpdate, dismissUpdate, changeHostPassword } from "@/core/session";
+import { openPicker, copyInvite, stopHosting, logout, installUpdate, downloadUpdate, dismissUpdate, changeHostPassword, amOwner, kickUser } from "@/core/session";
+import { conn } from "@/core/conn";
 import { watchLive, canMulti } from "@/core/watch";
 import { chooseAvatar } from "@/core/avatar";
 import { Button } from "@/components/ui/button";
@@ -23,6 +24,7 @@ export function Sidebar() {
   const update = useApp(s => s.update), updateDismissed = useApp(s => s.updateDismissed);
   const showAvailable = update.state === "available" && updateDismissed !== update.version;
   const others = lives.filter(l => !(live && l.id === live.liveId));
+  const owner = users.length > 0 && amOwner();   // você hospeda a sala: pode tirar alguém
   const mine = live && lives.find(l => l.id === live.liveId);
 
   return (
@@ -111,10 +113,15 @@ export function Sidebar() {
         <SectionTitle icon={UsersThree}>Online · {users.length}</SectionTitle>
         <div className="flex flex-col pb-2">
           {users.map(u => (
-            <div key={u.id} className="flex items-center gap-2.5 px-1.5 py-1.5 text-sm">
+            <div key={u.id} className="group/user flex items-center gap-2.5 px-1.5 py-1.5 text-sm">
               <Avatar nick={u.nick} size={24} />
               <span className="flex-1 truncate">{u.nick}</span>
+              {u.owner && <Tooltip><TooltipTrigger asChild><Crown size={14} weight="fill" className="shrink-0 text-warning" /></TooltipTrigger><TooltipContent>Dono da sala</TooltipContent></Tooltip>}
               {u.live && <LiveBadge small />}
+              {owner && !u.owner && u.id !== conn.me?.id && (
+                <IconBtn icon={UserMinus} size={15} label={`Tirar ${u.nick} da sala`} onClick={() => kickUser(u)}
+                  className="-my-1 size-7 opacity-0 transition-opacity group-hover/user:opacity-100 focus-visible:opacity-100 hover:text-destructive" />
+              )}
             </div>
           ))}
         </div>

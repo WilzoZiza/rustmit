@@ -1,7 +1,7 @@
 // Sessão: login, servidor hospedado, presença, seletor de tela, atualizações e atalho global.
 import { T, log, toast, dismissToast } from "./util";
 import { conn } from "./conn";
-import { get, set, setPicker, setWL, useApp, type Source, type RoomStatus } from "./store";
+import { get, set, setPicker, setWL, useApp, type Source, type RoomStatus, type User } from "./store";
 import { loadSettings, saveSettings, S } from "./settings";
 import { applyAppearance } from "./theme";
 import { refreshAudioApps } from "./audio";
@@ -159,6 +159,7 @@ export async function stopHosting() {
 conn.on("lives", (lives: any[]) => { livesChanged(get().lives, lives); set({ lives }); checkPending(lives); });
 conn.on("users", (users: any[]) => { usersChanged(get().users, users); set({ users }); });
 conn.on("close", () => {
+  if (!conn.wanted) return;   // saída de propósito (sair, ser tirado da sala)
   set({ connected: false });
   toast("Conexão com o servidor caiu. Reconectando…", 6000, "error");
   conn.reconnectLoop();
@@ -174,6 +175,24 @@ conn.on("reconnected", async () => {
   }
 });
 conn.on("kicked", (msg: string) => { toast(msg, 5000, "error"); logout(); });
+// O dono da sala tirou você: volta para a tela inicial sem tentar reconectar
+conn.on("removed", async (d: any) => {
+  const by = d?.by || "O dono da sala";
+  log("tirado da sala por", by);
+  conn.wanted = false;
+  await logout();
+  set({ loginError: `${by} tirou você da sala.` });
+  toast(`${by} tirou você da sala.`, 6000, "error");
+});
+/** Dono da sala (quem hospeda no próprio PC): tira alguém. A pessoa pode entrar de novo quando quiser. */
+export const amOwner = () => !!get().users.find(u => u.id === conn.me?.id)?.owner;
+export async function kickUser(u: User, ask = true) {
+  if (ask && !confirm(`Tirar ${u.nick} da sala?
+
+A pessoa volta para a tela inicial e pode entrar de novo quando quiser.`)) return false;
+  try { await conn.req("kick", { id: u.id }); toast(`${u.nick} foi tirado da sala.`, 3500, "success"); return true; }
+  catch (e: any) { toast("Não deu para tirar: " + e.message, 5000, "error"); log("ERRO kick", e.message); return false; }
+}
 export { watchLive };
 
 // ---------------------------------------------------------------- seletor de tela

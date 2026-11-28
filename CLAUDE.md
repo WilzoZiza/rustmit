@@ -51,7 +51,8 @@ App com `TRANSMITADA_AUTOTEST=<modo> TRANSMITADA_SERVER=127.0.0.1:7100 TRANSMITA
 Modos: `host`, `viewer`, `restart` (parar/iniciar/trocar codec), `alter` (alterar ao vivo), `multihost` + `multiview`
 (várias telas; `TRANSMITADA_SRC=4` no host completa 4 telas com janelas; o viewer testa as divisórias), `multilive`
 (assiste duas pessoas ao mesmo tempo: rodar dois `host` antes), `cursorview` (conta a seta no centro do vídeo recebido;
-rodar com um `host` e uma janela verde que esconde o cursor), `avatar` (rodar duas instâncias), `rooms` (começa na tela inicial; salas na porta do `TRANSMITADA_SERVER`, +100 ativa e
+rodar com um `host` e uma janela verde que esconde o cursor), `kick` + `kicktry` (dono tira alguém: servidor com
+`OWNER_LOCAL=1`, o `kick` entra por `127.0.0.1` e o `kicktry` pelo IP da rede local), `loginsettings`, `avatar` (rodar duas instâncias), `rooms` (começa na tela inicial; salas na porta do `TRANSMITADA_SERVER`, +100 ativa e
 +200 desligada; testa troca de sala e novidades: usar com `TRANSMITADA_UPDATE_URL` e `TRANSMITADA_NOTES_URL`),
 `update` (hospeda em teste e espera o aviso de versão nova, confere que nada baixa sozinho e clica em "Baixar": usar com
 `TRANSMITADA_UPDATE_URL` + `TRANSMITADA_HOST_TEST=1`), `hostpass` (hospeda e troca a senha; rodar um `viewer` com a senha
@@ -162,3 +163,8 @@ antiga junto: ele precisa cair e não voltar), `theater`, `picker`, `livepicker`
   `startHosting` recusa ANTES de mexer no roteador. Antes, o `upnpAdd` (erro 718) apagava e recriava o mapeamento do
   servidor que já existia e derrubava os amigos conectados. TCP é testado em `::` e `0.0.0.0` (o servidor escuta em
   `::`; só com 0.0.0.0 o Windows deixava passar). Se o servidor não liga depois de abrir as portas, elas são fechadas.
+- Tirar da sala: só o **dono** = conexão vinda do próprio PC (loopback) num servidor com `ownerLocal` (o app liga ao
+  hospedar; servidor avulso com `OWNER_LOCAL=1`; numa VPS ninguém é dono). Login responde `owner` e a lista `users`
+  traz `owner` (coroa na lista de online). Pedido `kick { id }` → o tirado recebe `removed` { by }, volta para a tela
+  inicial sem reconectar. **Sem bloqueio** para voltar (pedido do usuário): pode entrar de novo na hora. O app 1.3.3 não
+  conhece `removed` e reconecta sozinho. O handler de `close` ignora saídas de propósito (`conn.wanted` falso).

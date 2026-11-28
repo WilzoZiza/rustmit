@@ -3,7 +3,7 @@ import { T, log, sleep } from "./util";
 import { get, set, allTiles } from "./store";
 import { L, startLive, stopLive, changeSource, addSource, removeSource } from "./live";
 import { watchLive, setTileOn, toggleSolo, closeLive, setPersonVolume } from "./watch";
-import { openPicker, openNotes, doLogin, switchRoom, changeHostPassword } from "./session";
+import { openPicker, openNotes, doLogin, switchRoom, changeHostPassword, kickUser, amOwner } from "./session";
 import { conn } from "./conn";
 import { S, saveSettings } from "./settings";
 import { avatarFromFile, setAvatar } from "./avatar";
@@ -134,6 +134,32 @@ export async function runAutotest(kind: string) {
     } else if (kind === "livepicker") {
       const { screens: sc } = await screens();
       await startLive(sc[0]); await sleep(2500); openPicker(); await sleep(2500); await T.shot("livepicker");
+    } else if (kind === "kick") {
+      // Dono da sala (conectado pelo próprio PC, servidor com OWNER_LOCAL): espera alguém que não é dono e tira
+      while (!get().users.some(u => !u.owner)) await sleep(500);
+      await sleep(1500);
+      const btn = document.querySelector<HTMLElement>('[aria-label^="Tirar "]');
+      log("KICK botão:", btn?.getAttribute("aria-label") || "não achei");
+      if (btn) btn.style.opacity = "1";   // o botão só aparece com o mouse em cima: mostra para o print
+      await T.shot("kick-lista");
+      const alvo = get().users.find(u => !u.owner)!;
+      log("KICK dono:", amOwner(), "| tirando", alvo.nick);
+      log("KICK resultado:", await kickUser(alvo, false));
+      await sleep(2500);
+      log("KICK online depois:", get().users.map(u => u.nick + (u.owner ? "(dono)" : "")).join(", "));
+      await sleep(8000);
+      log("KICK online 10 s depois:", get().users.map(u => u.nick).join(", "));
+    } else if (kind === "kicktry") {
+      // Quem não é dono: tenta tirar o dono (precisa falhar), depois espera ser tirado
+      while (!get().users.some(u => u.owner)) await sleep(500);
+      const dono = get().users.find(u => u.owner)!;
+      log("KICKTRY sou dono:", amOwner());
+      try { await conn.req("kick", { id: dono.id }); log("KICKTRY ERRO: conseguiu tirar o dono"); } catch (e: any) { log("KICKTRY recusado:", e.message); }
+      while (get().screen === "app") await sleep(300);
+      log("KICKTRY saiu da sala:", get().loginError);
+      await sleep(1000); await T.shot("kick-tirado");
+      try { await doLogin(get().appInfo.autotestServer, get().appInfo.autotestPassword, "kicktry-volta", false); } catch {}
+      log("KICKTRY tentou voltar:", get().screen, "|", get().loginError);
     } else if (kind === "loginsettings") {
       // Configurações abertas na tela inicial (sem entrar numa sala): sem a seção da transmissão
       await sleep(1500); await T.shot("login");

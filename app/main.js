@@ -501,7 +501,7 @@ async function startHosting({ password, port = +process.env.TRANSMITADA_HOST_POR
   const { startServer } = require("./embedded-server.js");
   let srv;
   try {
-    srv = await startServer({ noConfigFile: true, password, port, rtcPort, publicIp: pub || lan, lanIp: lan,
+    srv = await startServer({ noConfigFile: true, ownerLocal: true, password, port, rtcPort, publicIp: pub || lan, lanIp: lan,
       log: (...a) => console.log("[servidor]", ...a) });
   } catch (e) {
     // não ligou: fecha as portas que acabou de abrir no roteador e deixa o próximo require começar do zero
