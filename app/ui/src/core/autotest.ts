@@ -184,6 +184,8 @@ export async function runAutotest(kind: string) {
       log("UPDATE aviso:", get().update.state, get().update.version);
       await sleep(4000); await T.shot("update-available");
       log("UPDATE depois de 4s sem clicar:", get().update.state, get().update.version);
+      // som só na busca feita pela pessoa: "Procurar agora" (o aviso automático acima não toca)
+      { const { checkUpdate } = await import("./session"); await checkUpdate(); log("UPDATE procurou de novo:", get().update.state); }
       const btn = [...document.querySelectorAll("button")].find(b => b.textContent?.trim() === "Baixar") as HTMLElement | undefined;
       log("UPDATE botão Baixar:", !!btn); btn?.click();
       for (let i = 0; i < 60 && get().update.state !== "ready"; i++) await sleep(500);

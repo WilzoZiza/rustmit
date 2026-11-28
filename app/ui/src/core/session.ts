@@ -9,7 +9,7 @@ import { L, startLive, stopLive, restartLive, changeSource, addSource, recapture
 import { watchLive, leaveWatch, waitForNick, checkPending, watchingId } from "./watch";
 import { runAutotest } from "./autotest";
 import { rememberRoom } from "./rooms";
-import { usersChanged, livesChanged } from "./sounds";
+import { usersChanged, livesChanged, playSound } from "./sounds";
 
 // ---------------------------------------------------------------- início
 export async function init() {
@@ -285,7 +285,12 @@ function onUpdateStatus(u: any) {
     toast(`Versão ${u.version} baixada. Reinicie para atualizar.`, 15000, "success", { label: "Reiniciar", onClick: () => installUpdate() });
   }
 }
-export async function checkUpdate() { onUpdateStatus(await T.updateCheck()); }
+// "Procurar agora": toca o som toda vez que a busca feita pela pessoa acha versão nova (a busca automática fica quieta)
+export async function checkUpdate() {
+  const u = await T.updateCheck();
+  onUpdateStatus(u);
+  if ((u.state === "available" || u.state === "ready") && u.version) playSound("atualizacao");
+}
 export async function downloadUpdate() {
   set({ updateDismissed: "" });
   onUpdateStatus(await T.updateDownload());

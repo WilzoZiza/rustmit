@@ -5,13 +5,14 @@ import { S } from "./settings";
 import { get, type LiveItem, type User } from "./store";
 import { conn } from "./conn";
 
-export type SoundName = "alguem-transmitindo" | "voce-transmitindo" | "voce-parou" | "entrou" | "saiu";
+export type SoundName = "alguem-transmitindo" | "voce-transmitindo" | "voce-parou" | "entrou" | "saiu" | "atualizacao";
 export const SOUNDS: { id: SoundName; label: string; presence?: boolean }[] = [
   { id: "alguem-transmitindo", label: "Alguém começou a transmitir" },
   { id: "voce-transmitindo", label: "Você entrou ao vivo" },
   { id: "voce-parou", label: "Você encerrou" },
   { id: "entrou", label: "Alguém entrou na sala", presence: true },
   { id: "saiu", label: "Alguém saiu da sala", presence: true },
+  { id: "atualizacao", label: "Achou versão nova" },
 ];
 const MIME: Record<string, string> = { wav: "audio/wav", mp3: "audio/mpeg", ogg: "audio/ogg", opus: "audio/ogg", flac: "audio/flac", m4a: "audio/mp4" };
 const MAX_MS = 5000;   // som próprio comprido para sozinho (aviso, não música)

@@ -247,7 +247,7 @@ ipcMain.handle("clipboard:write", (_e, text) => { clipboard.writeText(String(tex
 // ------------------------------------------------------------ Sons próprios
 // Um arquivo em %APPDATA%\Transmitada\sons com o nome de um som (ex.: entrou.wav) substitui o som que vem no app.
 // Ficam só neste PC: nunca vão para o instalador nem para o git.
-const SOUND_NAMES = ["alguem-transmitindo", "voce-transmitindo", "voce-parou", "entrou", "saiu"];
+const SOUND_NAMES = ["alguem-transmitindo", "voce-transmitindo", "voce-parou", "entrou", "saiu", "atualizacao"];
 const SOUND_EXTS = ["wav", "mp3", "ogg", "opus", "flac", "m4a"];
 const SOUNDS_DIR = () => path.join(app.getPath("userData"), "sons");
 ipcMain.handle("sounds:get", (_e, name) => {
@@ -267,7 +267,7 @@ ipcMain.handle("sounds:folder", async () => {
   try {
     fs.mkdirSync(dir, { recursive: true });
     const readme = path.join(dir, "LEIA-ME.txt");
-    if (!fs.existsSync(readme)) fs.writeFileSync(readme, [
+    fs.writeFileSync(readme, [   // reescreve: a lista cresce quando entra som novo
       "Sons próprios do Transmitada",
       "",
       "Coloque aqui um arquivo com um destes nomes para trocar o som que vem no app",
@@ -278,6 +278,7 @@ ipcMain.handle("sounds:folder", async () => {
       "  voce-parou           -> você encerrou a transmissão",
       "  entrou               -> alguém entrou na sala",
       "  saiu                 -> alguém saiu da sala",
+      "  atualizacao          -> \"Procurar agora\" achou versão nova do app",
       "",
       "Exemplo: entrou.mp3. Apague o arquivo para voltar ao som padrão. Não precisa reiniciar o app.",
     ].join("\r\n"));
