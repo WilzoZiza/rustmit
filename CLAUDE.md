@@ -153,3 +153,8 @@ antiga junto: ele precisa cair e não voltar), `theater`, `picker`, `livepicker`
 - Atualizador (1.3.3+): `FreshGitHubProvider` (`main.js`) descobre a última versão pelo redirecionamento de
   `releases/latest/download/latest.yml` (sem cache). O `github.com/<repo>/releases/latest` padrão do electron-updater
   ficou minutos respondendo a versão antiga depois da release da 1.3.2 ("Procurar atualização" não achava nada).
+- Sons de aviso (`core/sounds.ts`): só "alguém começou a transmitir", "você entrou/saiu do ar" e, opcional
+  (`settings.soundsPresence`, desligado por padrão), "alguém entrou/saiu". Pedido do usuário: **pouquíssimos lugares**,
+  nada de som em clique/hover. Padrões em `ui/public/sons/*.wav` (placeholders gerados por código); arquivo com o mesmo
+  nome em `%APPDATA%\Transmitada\sons` substitui (IPC `sounds:get`). Sons de jogos (ex.: Cyberpunk) só nessa pasta
+  local, nunca no repositório/instalador. Saída/volta em menos de 3 s (reconexão, troca de codec) não toca. Log: `[som]`.
