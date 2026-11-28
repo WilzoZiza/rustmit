@@ -71,6 +71,11 @@ export async function runAutotest(kind: string) {
       const bar = document.querySelector("[data-slot='media-player-controls']");
       log("DOMBAR", bar ? bar.innerHTML.replace(/<svg[\s\S]*?<\/svg>/g, "<svg/>").replace(/class="[^"]*"/g, "").slice(0, 900) : "sem barra");
       set({ theater: true, roomOpen: true }); await sleep(1500); wiggle(); await sleep(400); await T.shot("watch-teatro");
+      // no teatro a barra vira só o volume, e o volume anda de 1 em 1% (antes de 10 em 10%)
+      const tb = document.querySelector("[data-slot='media-player-controls']") as HTMLElement | null;
+      const vol = document.querySelector("[data-slot='media-player-volume'] input") as HTMLInputElement | null;
+      log("TEATRO barra:", tb ? `${tb.offsetWidth}x${tb.offsetHeight}, ${tb.querySelectorAll("button").length} botão(ões)` : "sem barra", "| passo do volume:", vol?.step || "?");
+      set({ roomOpen: false }); await sleep(800); wiggle(); await sleep(400); await T.shot("watch-teatro-sem-sala");
     } else if (kind === "restart") {
       const { screens: sc } = await screens();
       set({ audioEnabled: true });

@@ -89,7 +89,9 @@ antiga junto: ele precisa cair e não voltar), `theater`, `picker`, `livepicker`
   A linha da divisória é ajustada por `useSeparatorLines` (`WatchPanel.tsx`) para cobrir só a área do vídeo.
 - Sliders do player (`media-player.tsx`): o `data-slider` (área de clique ampliada via `::before`) fica no
   `SliderPrimitive.Control`, não no `Root`. No Base UI o arraste é tratado no Control; com a camada no Root o volume
-  não mexia com o mouse.
+  não mexia com o mouse. Volume com `step={0.01}` (o 0.1 do Dice UI andava em "níveis"); `sliderClassName` muda só o
+  slider. Modo teatro: sem a barra, só o `MediaPlayerVolume` no canto inferior esquerdo (some com o mouse parado;
+  sai do teatro com T, Esc ou "Sair do modo teatro" no painel da sala). Autotest `theater` loga `TEATRO barra:`.
 - O CLI do shadcn importa `cn` de `"cn"` e ícones de `lucide-react`: o `vite.config.ts` aponta esses imports para
   `lib/utils.ts` e para a ponte `lib/lucide-phosphor.tsx` (ícones Phosphor).
 - Atualização: o instalador assistido não reabre o app no modo silencioso; um "relançador" no `main.js` faz isso.

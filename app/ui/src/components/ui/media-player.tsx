@@ -2171,10 +2171,12 @@ function MediaPlayerSeek(props: MediaPlayerSeekProps) {
 
 interface MediaPlayerVolumeProps extends SliderPrimitive.Root.Props {
   expandable?: boolean;
+  /** classes só do slider (o `className` vale para o contêiner e o slider) */
+  sliderClassName?: string;
 }
 
 function MediaPlayerVolume(props: MediaPlayerVolumeProps) {
-  const { expandable = false, className, disabled, ...volumeProps } = props;
+  const { expandable = false, className, sliderClassName, disabled, ...volumeProps } = props;
 
   const context = useMediaPlayerContext(VOLUME_NAME);
   const store = useStoreContext(VOLUME_NAME);
@@ -2279,13 +2281,14 @@ function MediaPlayerVolume(props: MediaPlayerVolumeProps) {
         {...volumeProps}
         min={0}
         max={1}
-        step={0.1}
+        step={0.01}
         className={cn(
           "relative flex touch-none items-center select-none",
           expandable
             ? "w-0 opacity-0 transition-[width,opacity] duration-200 ease-in-out group-focus-within:w-16 group-focus-within:opacity-100 group-hover:w-16 group-hover:opacity-100"
             : "w-16",
           className,
+          sliderClassName,
         )}
         disabled={isDisabled}
         value={[effectiveVolume]}

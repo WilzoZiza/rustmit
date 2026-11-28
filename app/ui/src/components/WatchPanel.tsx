@@ -145,6 +145,12 @@ export function WatchPanel() {
         <MediaPlayerVolumeIndicator />
         {peopleOpen && <PeoplePanel onClose={() => setPeopleOpen(false)} bottom={strip.length > 0} />}
 
+        {/* modo teatro: sem a barra, só o volume no canto (some junto quando o mouse para; T ou Esc sai do teatro) */}
+        {theater ? (
+          <MediaPlayerControls className={cn("chamfer-sm glass absolute right-auto bottom-3 left-3 flex items-center rounded-xl border px-2 py-1.5", strip.length > 0 && "bottom-[130px]")}>
+            <MediaPlayerVolume sliderClassName="w-32" />
+          </MediaPlayerControls>
+        ) : (
         <MediaPlayerControls className={cn("chamfer-sm glass absolute inset-x-3 bottom-3 flex items-center gap-1.5 rounded-xl border px-3 py-2", strip.length > 0 && "bottom-[130px]")}>
           <MediaPlayerVolume expandable />
           <div className="ml-2 flex min-w-0 flex-1 items-center gap-2">
@@ -159,6 +165,7 @@ export function WatchPanel() {
           <MediaPlayerFullscreen />
           <Button variant="secondary" size="sm" className="chamfer-sm ml-1" onClick={leaveToHome}><SignOut /> Sair</Button>
         </MediaPlayerControls>
+        )}
       </MediaPlayer>
 
       {roomOpen && <RoomPanel />}
