@@ -149,6 +149,21 @@ export async function runAutotest(kind: string) {
     } else if (kind === "livepicker") {
       const { screens: sc } = await screens();
       await startLive(sc[0]); await sleep(2500); openPicker(); await sleep(2500); await T.shot("livepicker");
+    } else if (kind === "mixer") {
+      // Filtro do mixer: desmarca o primeiro app, liga "Esconder os desativados" e confere quantos cartões sobram
+      const { screens: sc } = await screens();
+      await startLive(sc[0]); await sleep(4000);
+      const cards = () => document.querySelectorAll("[data-meter]").length;
+      const btn = () => document.querySelector<HTMLElement>("[aria-label='Esconder os desativados'], [aria-label^='Mostrar os desativados']");
+      if (S().mixerHideOff) { btn()?.click(); await sleep(500); }
+      const first = document.querySelector<HTMLElement>("[data-meter]")?.parentElement?.parentElement?.querySelector<HTMLElement>("[role='checkbox']");
+      if (first?.getAttribute("aria-checked") === "true") { first.click(); await sleep(500); }
+      const antes = cards(); await T.shot("mixer-todos");
+      btn()?.click(); await sleep(800);
+      log("MIXER cartões:", antes, "→ com filtro:", cards(), "| botão:", btn()?.getAttribute("aria-label"));
+      await T.shot("mixer-filtro");
+      btn()?.click(); await sleep(800);
+      log("MIXER sem filtro de novo:", cards());
     } else if (kind === "kick") {
       // Dono da sala (conectado pelo próprio PC, servidor com OWNER_LOCAL): espera alguém que não é dono e tira
       while (!get().users.some(u => !u.owner)) await sleep(500);

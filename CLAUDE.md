@@ -53,7 +53,7 @@ Modos: `host`, `viewer`, `restart` (parar/iniciar/trocar codec), `alter` (altera
 (várias telas; `TRANSMITADA_SRC=4` no host completa 4 telas com janelas; o viewer testa as divisórias), `multilive`
 (assiste duas pessoas ao mesmo tempo: rodar dois `host` antes), `cursorview` (conta a seta no centro do vídeo recebido;
 rodar com um `host` e uma janela verde que esconde o cursor), `kick` + `kicktry` (dono tira alguém: servidor com
-`OWNER_LOCAL=1`, o `kick` entra por `127.0.0.1` e o `kicktry` pelo IP da rede local), `loginsettings`, `autostart` (clica no "Abrir junto com o Windows": liga/desliga a entrada de teste; rodar 2 vezes para limpar), `avatar` (rodar duas instâncias), `soundszip` (começa na tela inicial; clica em Exportar e Importar .zip:
+`OWNER_LOCAL=1`, o `kick` entra por `127.0.0.1` e o `kicktry` pelo IP da rede local), `loginsettings`, `autostart` (clica no "Abrir junto com o Windows": liga/desliga a entrada de teste; rodar 2 vezes para limpar), `avatar` (rodar duas instâncias), `mixer` (transmite, desmarca um app e liga o filtro "Esconder os desativados"; log `MIXER`), `soundszip` (começa na tela inicial; clica em Exportar e Importar .zip:
 `TRANSMITADA_SOUNDS_ZIP` = .zip a importar, `TRANSMITADA_SOUNDS_ZIP_OUT` = onde exportar; sem `_OUT` exporta por cima do mesmo), `rooms` (começa na tela inicial; salas na porta do `TRANSMITADA_SERVER`, +100 ativa e
 +200 desligada; testa troca de sala e novidades: usar com `TRANSMITADA_UPDATE_URL` e `TRANSMITADA_NOTES_URL`),
 `update` (hospeda em teste e espera o aviso de versão nova, confere que nada baixa sozinho e clica em "Baixar": usar com

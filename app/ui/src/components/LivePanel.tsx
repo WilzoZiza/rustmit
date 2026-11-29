@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Plus, SlidersHorizontal, StopCircle, X, ChartLineUp, DotsSixVertical, SpeakerSlash, Eye } from "@phosphor-icons/react";
+import { Plus, SlidersHorizontal, StopCircle, X, ChartLineUp, DotsSixVertical, SpeakerSlash, Eye, FunnelSimple } from "@phosphor-icons/react";
 import { useApp, set } from "@/core/store";
 import { openPicker } from "@/core/session";
 import { stopLive, removeSource, MAX_SOURCES } from "@/core/live";
@@ -62,10 +62,20 @@ export function LivePanel() {
 function Mixer() {
   const apps = useApp(s => s.audioApps), enabled = useApp(s => s.audioEnabled), settings = useApp(s => s.settings);
   const order: string[] = settings.mixerOrder || [];
-  const list = apps.filter(a => !a.self).sort((a, b) => {
+  const all = apps.filter(a => !a.self).sort((a, b) => {
     const ia = order.indexOf(a.exe), ib = order.indexOf(b.exe);
     return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib);
   });
+  // filtro: esconder os apps desmarcados (settings.mixerHideOff)
+  const hideOff = !!settings.mixerHideOff;
+  const list = hideOff ? all.filter(appChecked) : all;
+  const hidden = all.length - list.length;
+  // reordenar com o filtro ligado: os escondidos ficam onde estavam, os visíveis entram na nova ordem
+  const reorder = (items: typeof list) => {
+    const seen = new Set(list.map(a => a.exe));
+    let i = 0;
+    saveSettings({ mixerOrder: all.map(a => seen.has(a.exe) ? items[i++].exe : a.exe) });
+  };
   // medidores: lê os picos ~20x por segundo direto no DOM (sem re-renderizar o React)
   const ref = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
@@ -84,11 +94,18 @@ function Mixer() {
 
   if (!enabled) return <div className="mx-3 my-3 flex items-center gap-2 text-sm text-muted-foreground"><SpeakerSlash /> Som desativado nesta transmissão.</div>;
   return (
-    <div ref={ref} className="px-3 pt-3 pb-3">
-      {list.length === 0 ? <p className="text-sm text-muted-foreground">Nenhum app com som aberto.</p> : (
-        <Sortable value={list} getItemValue={a => a.exe} orientation="horizontal"
-          onValueChange={(items) => saveSettings({ mixerOrder: items.map(a => a.exe) })}>
-          <SortableContent className="flex gap-2.5 overflow-x-auto pb-1">
+    <div ref={ref} className="flex items-center gap-2.5 px-3 pt-3 pb-3">
+      {all.length > 0 && (
+        <div className="flex w-12 shrink-0 flex-col items-center gap-0.5 self-stretch justify-center pb-1">
+          <IconBtn icon={FunnelSimple} active={hideOff} onClick={() => saveSettings({ mixerHideOff: !hideOff })}
+            label={hideOff ? `Mostrar os desativados${hidden ? ` (${hidden})` : ""}` : "Esconder os desativados"} />
+          {hideOff && hidden > 0 && <span className="text-[11px] leading-none text-muted-foreground">{hidden} oculto{hidden > 1 ? "s" : ""}</span>}
+        </div>
+      )}
+      {all.length === 0 ? <p className="text-sm text-muted-foreground">Nenhum app com som aberto.</p>
+      : list.length === 0 ? <p className="text-sm text-muted-foreground">Todos os apps estão desativados. Clique no filtro para mostrar.</p> : (
+        <Sortable value={list} getItemValue={a => a.exe} orientation="horizontal" onValueChange={reorder}>
+          <SortableContent className="flex min-w-0 flex-1 gap-2.5 overflow-x-auto pb-1">
             {list.map(a => (
               <SortableItem key={a.exe} value={a.exe} className="chamfer glass flex w-[190px] shrink-0 flex-col gap-2 rounded-lg border p-2.5">
                 <div className="flex items-center gap-2 text-[13px]">
