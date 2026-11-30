@@ -157,6 +157,11 @@ export async function runAutotest(kind: string) {
       th?.focus(); for (let i = 0; i < 20; i++) th?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })); await sleep(400);
       log("MULTILIVE volumes antes:", before, "depois de mexer na última tela:", get().watch!.lives.map(l => `${l.nick}=${l.vol.toFixed(2)}`).join(" "));
       document.querySelectorAll<HTMLElement>("[data-hud]").forEach(x => (x.style.opacity = "1")); wiggle(); await sleep(300); await T.shot("multilive-volume-telas");
+      const pvPos = () => [...document.querySelectorAll<HTMLElement>("[data-slot='person-volume']")].map(x => { const r = x.getBoundingClientRect(); return `${Math.round(r.right)},${Math.round(r.bottom)}`; }).join(" ");
+      log("MULTILIVE volume nas telas, canto:", pvPos(), "barra:", [...document.querySelectorAll("[data-slot='media-player-controls']")].map(x => Math.round(x.getBoundingClientRect().top)).join(","));
+      set({ theater: true }); await sleep(1200); th?.focus();
+      document.querySelectorAll<HTMLElement>("[data-hud]").forEach(x => (x.style.opacity = "1")); wiggle(); await sleep(300); await T.shot("multilive-volume-teatro");
+      log("MULTILIVE volume no teatro, canto:", pvPos()); set({ theater: false }); await sleep(800); th?.blur();
       document.querySelectorAll<HTMLElement>("[data-hud]").forEach(x => (x.style.opacity = ""));
       wiggle(); log("HUD multilive, mexeu no centro:", hud()); await sleep(1000); log("HUD multilive, centro 1 s parado:", hud());
       wiggle(0.25); log("HUD multilive, mexeu numa tela:", hud()); await sleep(1000); log("HUD multilive, 1 s parado:", hud()); await sleep(2800); log("HUD multilive, 3,8 s parado:", hud()); await T.shot("multilive-parado");

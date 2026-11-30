@@ -98,12 +98,12 @@ export function WatchPanel() {
             className={cn("chamfer-sm glass absolute top-2 left-2 flex max-w-[calc(100%-16px)] items-center gap-0.5 rounded-md border py-0.5 pr-0.5 pl-2.5 text-xs transition-opacity",
             mini ? "top-auto bottom-1.5 left-1.5 opacity-100" : "opacity-0 group-hover:opacity-100")}>
             <span className="mr-1 truncate">{labelOf(c)}</span>
-            {many && !mini && <PersonVolume live={c.live} />}
             {!mini && <IconBtn icon={ArrowsOutSimple} label="Ampliar esta tela (duplo clique)" size={14} className="size-6" onClick={(e) => { e.stopPropagation(); toggleSolo(t.key); }} />}
             {t.on && <IconBtn icon={Power} label="Desligar esta tela (para de baixar)" size={14} className="size-6" onClick={(e) => { e.stopPropagation(); setTileOn(t.key, false); }} />}
             {many && !mini && <IconBtn icon={X} label={`Parar de assistir ${c.live.nick}`} size={14} className="size-6" onClick={(e) => { e.stopPropagation(); closeLive(c.live.liveId); }} />}
           </div>
         )}
+        {many && !mini && <PersonVolume live={c.live} />}
         {!t.on && <div className="absolute inset-0 grid place-items-center bg-black/60 p-2 text-center text-xs font-semibold"><span><PauseCircle size={22} className="mx-auto mb-1" />desligada · clique para ligar</span></div>}
       </div>
     );
@@ -194,16 +194,64 @@ function PersonAudio({ stream, volume }: { stream: MediaStream | null; volume: n
   return <audio ref={ref} autoPlay className="hidden" />;
 }
 
-// Volume de uma pessoa na etiqueta da tela dela (assistindo mais de uma transmissão): mexe só no som dela
+// Volume de uma pessoa no canto inferior direito da tela dela (assistindo mais de uma transmissão): aparece com o
+// mouse na tela, como as etiquetas; passando o mouse no botão abre o slider com a porcentagem. Mexe só no som dela.
+// Fica no canto do vídeo de fato (não nas faixas pretas) e acima da barra do player / dos botões do teatro.
 function PersonVolume({ live: l }: { live: WatchLive }) {
+  const ref = React.useRef<HTMLDivElement>(null);
+  const theater = useApp(s => s.theater);
+  const [drag, setDrag] = React.useState(false);   // arrastando: fica aberto mesmo com o mouse fora
+  const [pos, setPos] = React.useState({ right: 8, bottom: 8 });
+  useMediaPlayerHold(drag);
+  React.useEffect(() => {
+    if (!drag) return;
+    const up = () => setDrag(false);
+    window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up);
+    return () => { window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up); };
+  }, [drag]);
+  React.useEffect(() => {
+    const el = ref.current, tile = el?.parentElement; if (!el || !tile) return;
+    const video = tile.querySelector("video"), player = tile.closest("[data-slot='media-player']");
+    let raf = 0;
+    const update = () => {
+      raf = 0;
+      const t = tile.getBoundingClientRect();
+      let right = t.right, bottom = t.bottom;
+      if (video?.videoWidth && video.videoHeight) {
+        const r = video.getBoundingClientRect(), k = Math.min(r.width / video.videoWidth, r.height / video.videoHeight);
+        right = Math.min(t.right, r.left + (r.width + video.videoWidth * k) / 2);
+        bottom = Math.min(t.bottom, r.top + (r.height + video.videoHeight * k) / 2);
+      }
+      for (const b of player?.querySelectorAll("[data-slot='media-player-controls']") ?? []) {
+        const br = b.getBoundingClientRect();
+        if (br.width && br.left < right && br.right > right - 200 && br.top < bottom && br.bottom > bottom - 40) bottom = br.top - 4;
+      }
+      const next = { right: Math.max(8, t.right - right + 8), bottom: Math.max(8, t.bottom - bottom + 8) };
+      setPos(p => (Math.abs(p.right - next.right) < 1 && Math.abs(p.bottom - next.bottom) < 1 ? p : next));
+    };
+    const schedule = () => { if (!raf) raf = requestAnimationFrame(update); };
+    const ro = new ResizeObserver(schedule);
+    ro.observe(tile); if (player) ro.observe(player);
+    video?.addEventListener("resize", schedule); video?.addEventListener("loadedmetadata", schedule);
+    schedule();
+    return () => { ro.disconnect(); cancelAnimationFrame(raf); video?.removeEventListener("resize", schedule); video?.removeEventListener("loadedmetadata", schedule); };
+  }, [theater]);
   const v = l.muted ? 0 : l.vol;
+  const stop = (e: React.SyntheticEvent) => e.stopPropagation();
   return (
-    <div data-slot="person-volume" className="mr-1 flex shrink-0 items-center gap-1">
-      <IconBtn icon={v === 0 ? SpeakerSlash : SpeakerHigh} label={l.muted ? `Ligar o som de ${l.nick}` : `Silenciar ${l.nick}`} size={14} className="size-6" active={l.muted}
+    <div ref={ref} data-hud="" data-slot="person-volume" data-open={drag || undefined} style={{ right: pos.right, bottom: pos.bottom }}
+      onClick={stop} onDoubleClick={stop} onPointerDown={stop}
+      className={cn("chamfer-sm glass group/vol absolute z-10 flex items-center rounded-md border p-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100",
+        drag && "opacity-100")}>
+      <div className={cn("flex w-0 items-center gap-1.5 overflow-hidden opacity-0 transition-[width,opacity] duration-200 ease-in-out",
+        "group-hover/vol:w-[128px] group-hover/vol:opacity-100 group-focus-within/vol:w-[128px] group-focus-within/vol:opacity-100 group-data-open/vol:w-[128px] group-data-open/vol:opacity-100")}>
+        <Slider aria-label={`Volume de ${l.nick}`} min={0} max={1} step={0.01} value={[v]} className="ml-2.5 w-20 shrink-0"
+          onPointerDown={() => setDrag(true)}
+          onValueChange={x => setPersonVolume(l.liveId, x[0])} onValueCommit={x => setPersonVolume(l.liveId, x[0], true)} />
+        <span className="w-8 shrink-0 text-right text-[11px] text-muted-foreground tabular-nums">{Math.round(v * 100)}%</span>
+      </div>
+      <IconBtn icon={v === 0 ? SpeakerSlash : SpeakerHigh} label={l.muted ? `Ligar o som de ${l.nick}` : `Volume de ${l.nick} (clique silencia)`} size={16} className="size-7" active={l.muted}
         onClick={() => togglePersonMute(l.liveId)} />
-      <Slider aria-label={`Volume de ${l.nick}`} min={0} max={1} step={0.01} value={[v]} className="w-20"
-        onValueChange={x => setPersonVolume(l.liveId, x[0])} onValueCommit={x => setPersonVolume(l.liveId, x[0], true)} />
-      <span className="w-8 text-right text-[11px] text-muted-foreground tabular-nums">{Math.round(v * 100)}%</span>
     </div>
   );
 }
