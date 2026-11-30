@@ -59,6 +59,7 @@ rodar com um `host` e uma janela verde que esconde o cursor), `kick` + `kicktry`
 `update` (hospeda em teste e espera o aviso de versão nova, confere que nada baixa sozinho e clica em "Baixar": usar com
 `TRANSMITADA_UPDATE_URL` + `TRANSMITADA_HOST_TEST=1`), `hostpass` (hospeda e troca a senha; rodar um `viewer` com a senha
 antiga junto: ele precisa cair e não voltar), `theater`, `picker`, `livepicker`, `settings`, `themeedit`, `home`, `fpsbench`, `hostserver`.
+- Com `TRANSMITADA_AUTOTEST` a janela abre centralizada no monitor principal (o usuário usa o outro enquanto testa).
 - `TRANSMITADA_SHOT=<pasta>` salva prints (`T.shot("nome")` no autotest). `TRANSMITADA_ANIM=1` abre uma janela de
   animação para medir fps. `TRANSMITADA_UPDATE_URL` aponta o atualizador para um feed de teste
   (funciona até sem empacotar: cache separado `transmitada-updater-teste` e instalação só simulada);
@@ -97,8 +98,10 @@ antiga junto: ele precisa cair e não voltar), `theater`, `picker`, `livepicker`
   (`data-hud`) com 3 s de mouse parado, junto com o cursor. Sem o `live` o autoHide do Dice UI só esconde com a mídia tocando (o `<audio>` do player
   fica "pausado"). Não some com o mouse em cima de um controle/`data-hud` nem com painel aberto (`useMediaPlayerHold`:
   volume do teatro aberto, painel "Assistindo"). Autotests `theater`/`multilive` logam `HUD ...`.
-- Volume de cada pessoa (assistindo 2+): slider na etiqueta de cada tela (`PersonVolume`, aparece no hover, também no
-  teatro), além do painel "Assistindo". A etiqueta para o `pointerdown` (senão arrastar o slider arrasta a tela).
+- Volume de cada pessoa (assistindo 2+): botão no canto inferior direito de cada tela (`PersonVolume`, `data-hud`,
+  aparece no hover da tela; passar o mouse no botão abre o slider com a %; clique silencia), além do painel "Assistindo".
+  Fica no canto do vídeo de verdade (fora das faixas pretas) e sobe acima de qualquer `media-player-controls` (barra,
+  botões do teatro). Para o `pointerdown` (senão arrastar o slider arrasta a tela). Autotest `multilive` loga o canto.
 - O CLI do shadcn importa `cn` de `"cn"` e ícones de `lucide-react`: o `vite.config.ts` aponta esses imports para
   `lib/utils.ts` e para a ponte `lib/lucide-phosphor.tsx` (ícones Phosphor).
 - Atualização: o instalador assistido não reabre o app no modo silencioso; um "relançador" no `main.js` faz isso.
