@@ -75,14 +75,16 @@ interface StoreState {
   dragging: boolean;
   menuOpen: boolean;
   volumeIndicatorVisible: boolean;
+  /** quantos painéis/sliders abertos seguram os controles visíveis (useMediaPlayerHold) */
+  holds: number;
 }
 
 interface Store {
   subscribe: (cb: () => void) => () => void;
   getState: () => StoreState;
-  setState: (
-    key: keyof StoreState,
-    value: StoreState[keyof StoreState],
+  setState: <K extends keyof StoreState>(
+    key: K,
+    value: StoreState[K],
   ) => void;
   notify: () => void;
 }
@@ -106,6 +108,16 @@ function useStore<T>(selector: (state: StoreState) => T): T {
   );
 
   return React.useSyncExternalStore(store.subscribe, getSnapshot, getSnapshot);
+}
+
+/** Segura os controles visíveis (não somem com o mouse parado) enquanto `active` (painel ou slider aberto). */
+function useMediaPlayerHold(active: boolean) {
+  const store = React.useContext(StoreContext);
+  React.useEffect(() => {
+    if (!active || !store) return;
+    store.setState("holds", store.getState().holds + 1);
+    return () => store.setState("holds", Math.max(0, store.getState().holds - 1));
+  }, [active, store]);
 }
 
 interface MediaPlayerContextValue {
@@ -156,6 +168,10 @@ interface MediaPlayerProps extends Omit<
   tooltipDelay?: number;
   tooltipSideOffset?: number;
   autoHide?: boolean;
+  /** transmissão ao vivo: não há pausa, então os controles se escondem mesmo com o elemento de mídia parado */
+  live?: boolean;
+  /** tempo parado até esconder os controles (ms) */
+  hideDelay?: number;
   disabled?: boolean;
   withoutTooltip?: boolean;
 }
@@ -168,6 +184,7 @@ function MediaPlayer(props: MediaPlayerProps) {
       dragging: false,
       menuOpen: false,
       volumeIndicatorVisible: false,
+      holds: 0,
     };
 
     const store: Store = {
@@ -217,6 +234,8 @@ function MediaPlayerImpl(props: MediaPlayerProps) {
     tooltipSideOffset = FLOATING_MENU_SIDE_OFFSET,
     render,
     autoHide = false,
+    live = false,
+    hideDelay = 3000,
     disabled = false,
     withoutTooltip = false,
     children,
@@ -260,11 +279,14 @@ function MediaPlayerImpl(props: MediaPlayerProps) {
   const controlsVisible = useStore((state) => state.controlsVisible);
   const dragging = useStore((state) => state.dragging);
   const menuOpen = useStore((state) => state.menuOpen);
+  const held = useStore((state) => state.holds > 0);
 
   const hideControlsTimeoutRef = React.useRef<NodeJS.Timeout | null>(null);
   const volumeIndicatorTimeoutRef = React.useRef<NodeJS.Timeout | null>(null);
 
-  const mediaPaused = useMediaSelector((state) => state.mediaPaused ?? true);
+  const elementPaused = useMediaSelector((state) => state.mediaPaused ?? true);
+  // ao vivo não existe "pausado"; painel/slider aberto conta como pausado (os controles ficam)
+  const mediaPaused = (live ? false : elementPaused) || held;
   const isFullscreen = useMediaSelector(
     (state) => state.mediaIsFullscreen ?? false,
   );
@@ -290,9 +312,15 @@ function MediaPlayerImpl(props: MediaPlayerProps) {
     if (autoHide && !mediaPaused && !menuOpen && !dragging) {
       hideControlsTimeoutRef.current = setTimeout(() => {
         store.setState("controlsVisible", false);
-      }, 3000);
+      }, hideDelay);
     }
-  }, [store, autoHide, mediaPaused, menuOpen, dragging]);
+  }, [store, autoHide, mediaPaused, menuOpen, dragging, hideDelay]);
+
+  // mouse em cima de um controle: mostra e não esconde enquanto ele estiver ali
+  const onControlsHold = React.useCallback(() => {
+    store.setState("controlsVisible", true);
+    if (hideControlsTimeoutRef.current) clearTimeout(hideControlsTimeoutRef.current);
+  }, [store]);
 
   const onVolumeIndicatorTrigger = React.useCallback(() => {
     if (menuOpen) return;
@@ -332,10 +360,12 @@ function MediaPlayerImpl(props: MediaPlayerProps) {
       if (event.defaultPrevented) return;
 
       if (autoHide) {
-        onControlsShow();
+        const t = event.target as Element | null;
+        if (t?.closest?.("[data-slot='media-player-controls'], [data-hud]")) onControlsHold();
+        else onControlsShow();
       }
     },
-    [autoHide, onMouseMoveProp, onControlsShow],
+    [autoHide, onMouseMoveProp, onControlsShow, onControlsHold],
   );
 
   React.useEffect(() => {
@@ -2180,6 +2210,7 @@ interface MediaPlayerVolumeProps extends SliderPrimitive.Root.Props {
 function MediaPlayerVolume(props: MediaPlayerVolumeProps) {
   const { expandable = false, className, sliderClassName, clickToOpen = false, disabled, ...volumeProps } = props;
   const [open, setOpen] = React.useState(false);
+  useMediaPlayerHold(clickToOpen && open);
 
   const context = useMediaPlayerContext(VOLUME_NAME);
   const store = useStoreContext(VOLUME_NAME);
@@ -3218,6 +3249,7 @@ export {
   MediaPlayerVideo,
   MediaPlayerVolume,
   MediaPlayerVolumeIndicator,
+  useMediaPlayerHold,
   useMediaSelector as useMediaPlayer,
   useStore as useMediaPlayerStore,
 };

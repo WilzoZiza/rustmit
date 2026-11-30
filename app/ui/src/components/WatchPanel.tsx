@@ -3,7 +3,7 @@ import { ChartLineUp, Users, PictureInPicture, FilmSlate, SignOut, ArrowsOutSimp
 import { useApp, set, allTiles, type Tile, type WatchLive } from "@/core/store";
 import { leaveToHome, setTileOn, toggleSolo, closeLive, watchLive, canMulti, setPersonVolume, togglePersonMute, MAX_WATCH } from "@/core/watch";
 import { toast } from "@/core/util";
-import { MediaPlayer, MediaPlayerAudio, MediaPlayerControls, MediaPlayerVolume, MediaPlayerFullscreen, MediaPlayerVolumeIndicator } from "@/components/ui/media-player";
+import { MediaPlayer, MediaPlayerAudio, MediaPlayerControls, MediaPlayerVolume, MediaPlayerFullscreen, MediaPlayerVolumeIndicator, useMediaPlayerHold } from "@/components/ui/media-player";
 import { Sortable, SortableContent, SortableItem } from "@/components/ui/sortable";
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from "@/components/ui/resizable";
 import { Slider } from "@/components/ui/slider";
@@ -94,9 +94,11 @@ export function WatchPanel() {
           mini ? "h-full w-[190px] shrink-0 cursor-pointer rounded-lg border outline-2 outline-transparent hover:outline-primary" : "size-full rounded-md")}>
         <StreamVideo stream={t.stream} videoRef={setVideo(t.key)} className={cn(!t.on && "brightness-50 grayscale")} />
         {multi && (
-          <div className={cn("chamfer-sm glass absolute top-2 left-2 flex max-w-[calc(100%-16px)] items-center gap-0.5 rounded-md border py-0.5 pr-0.5 pl-2.5 text-xs transition-opacity",
+          <div data-hud={mini ? undefined : ""} onClick={e => { if (!mini) e.stopPropagation(); }} onDoubleClick={e => { if (!mini) e.stopPropagation(); }} onPointerDown={e => { if (!mini) e.stopPropagation(); }}
+            className={cn("chamfer-sm glass absolute top-2 left-2 flex max-w-[calc(100%-16px)] items-center gap-0.5 rounded-md border py-0.5 pr-0.5 pl-2.5 text-xs transition-opacity",
             mini ? "top-auto bottom-1.5 left-1.5 opacity-100" : "opacity-0 group-hover:opacity-100")}>
             <span className="mr-1 truncate">{labelOf(c)}</span>
+            {many && !mini && <PersonVolume live={c.live} />}
             {!mini && <IconBtn icon={ArrowsOutSimple} label="Ampliar esta tela (duplo clique)" size={14} className="size-6" onClick={(e) => { e.stopPropagation(); toggleSolo(t.key); }} />}
             {t.on && <IconBtn icon={Power} label="Desligar esta tela (para de baixar)" size={14} className="size-6" onClick={(e) => { e.stopPropagation(); setTileOn(t.key, false); }} />}
             {many && !mini && <IconBtn icon={X} label={`Parar de assistir ${c.live.nick}`} size={14} className="size-6" onClick={(e) => { e.stopPropagation(); closeLive(c.live.liveId); }} />}
@@ -127,7 +129,10 @@ export function WatchPanel() {
 
   return (
     <div ref={rootRef} className="flex h-full min-h-0">
-      <MediaPlayer autoHide className="chamfer relative m-0 flex min-w-0 flex-1 flex-col overflow-hidden bg-black data-[state=fullscreen]:m-0">
+      {/* ao vivo: a barra, os cantos do teatro e as etiquetas das telas somem com 3 s de mouse parado (junto com o cursor) */}
+      <MediaPlayer autoHide live hideDelay={3000} className={cn("chamfer relative m-0 flex min-w-0 flex-1 flex-col overflow-hidden bg-black data-[state=fullscreen]:m-0",
+        "[&:not([data-controls-visible])]:cursor-none [&:not([data-controls-visible])_*]:cursor-none!",
+        "[&:not([data-controls-visible])_[data-hud]]:pointer-events-none [&:not([data-controls-visible])_[data-hud]]:opacity-0!")}>
         <MediaPlayerAudio ref={audioRef} className="hidden" />
         {watch.lives.map(l => <PersonAudio key={l.liveId} stream={l.audio} volume={master.muted || l.muted ? 0 : master.vol * l.vol} />)}
         {/* telas ligadas: arraste a tela para reordenar e as divisórias para redimensionar (duplo clique iguala) */}
@@ -189,10 +194,25 @@ function PersonAudio({ stream, volume }: { stream: MediaStream | null; volume: n
   return <audio ref={ref} autoPlay className="hidden" />;
 }
 
+// Volume de uma pessoa na etiqueta da tela dela (assistindo mais de uma transmissão): mexe só no som dela
+function PersonVolume({ live: l }: { live: WatchLive }) {
+  const v = l.muted ? 0 : l.vol;
+  return (
+    <div data-slot="person-volume" className="mr-1 flex shrink-0 items-center gap-1">
+      <IconBtn icon={v === 0 ? SpeakerSlash : SpeakerHigh} label={l.muted ? `Ligar o som de ${l.nick}` : `Silenciar ${l.nick}`} size={14} className="size-6" active={l.muted}
+        onClick={() => togglePersonMute(l.liveId)} />
+      <Slider aria-label={`Volume de ${l.nick}`} min={0} max={1} step={0.01} value={[v]} className="w-20"
+        onValueChange={x => setPersonVolume(l.liveId, x[0])} onValueCommit={x => setPersonVolume(l.liveId, x[0], true)} />
+      <span className="w-8 text-right text-[11px] text-muted-foreground tabular-nums">{Math.round(v * 100)}%</span>
+    </div>
+  );
+}
+
 // Painel "transmissões abertas" (dentro do player, funciona em tela cheia): volume de cada pessoa,
 // parar de assistir uma delas e assistir mais alguém junto.
 function PeoplePanel({ onClose, bottom }: { onClose: () => void; bottom: boolean }) {
   const watch = useApp(s => s.watch), lives = useApp(s => s.lives), me = useApp(s => s.nick);
+  useMediaPlayerHold(true);   // aberto, os controles não somem
   if (!watch) return null;
   const watched = new Set(watch.lives.map(l => l.liveId));
   const others = lives.filter(l => l.nick !== me && !watched.has(l.id));

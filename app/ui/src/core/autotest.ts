@@ -83,8 +83,15 @@ export async function runAutotest(kind: string) {
       trig?.click(); await sleep(400);
       log("TEATRO volume: fechado", w0, "px, aberto", w1, "px, fechado de novo", volW(), "px, mudo após clicar:", muted);
       const ex = document.querySelector("[data-slot='theater-exit']") as HTMLElement | null;
-      log("TEATRO sair:", ex ? ex.textContent : "sem botão"); ex?.click(); await sleep(600);
+      wiggle(); await sleep(1000); log("HUD teatro, 1 s parado:", hud()); await sleep(2800); log("HUD teatro, 3,8 s parado:", hud()); await T.shot("watch-teatro-parado");
+      trig?.click(); await sleep(3800); log("HUD teatro com o volume aberto, 3,8 s parado:", hud()); trig?.click(); await sleep(300);
+      log("TEATRO sair:", ex ? ex.textContent : "sem botão"); wiggle(); ex?.click(); await sleep(600);
       log("TEATRO depois de clicar em sair:", get().theater ? "ainda no teatro" : "saiu do teatro");
+      wiggle(); await sleep(1000); log("HUD normal, 1 s parado:", hud()); await sleep(2800); log("HUD normal, 3,8 s parado:", hud());
+      // mouse parado em cima da barra: não some
+      const bar2 = document.querySelector("[data-slot='media-player-controls']") as HTMLElement | null;
+      if (bar2) { const r = bar2.getBoundingClientRect(); bar2.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: r.left + 20, clientY: r.top + r.height / 2 })); }
+      await sleep(3800); log("HUD normal, mouse parado em cima da barra:", hud());
     } else if (kind === "restart") {
       const { screens: sc } = await screens();
       set({ audioEnabled: true });
@@ -141,6 +148,18 @@ export async function runAutotest(kind: string) {
       (document.querySelector("[aria-label^='Transmissões abertas']") as HTMLElement)?.click(); await sleep(800); wiggle(); await T.shot("multilive-pessoas");
       const vols = [...document.querySelectorAll("audio")].map(x => x.volume.toFixed(2) + (x.srcObject ? "" : "(vazio)")).join(" ");
       log("MULTILIVE volumes dos elementos:", vols, "salvo:", JSON.stringify(S().personVol));
+      // volume de cada pessoa na etiqueta da tela dela: mexe numa e confere que a outra não mudou
+      (document.querySelector("[aria-label^='Transmissões abertas']") as HTMLElement)?.click(); await sleep(400);
+      const pv = [...document.querySelectorAll("[data-slot='person-volume']")] as HTMLElement[];
+      log("MULTILIVE volume nas telas:", pv.length, "controles:", pv.map(x => x.querySelector("[role='slider']")?.getAttribute("aria-label") || x.querySelector("[aria-label^='Volume de']")?.getAttribute("aria-label")).join(", "));
+      const th = pv[pv.length - 1]?.querySelector("[role='slider']") as HTMLElement | null;
+      const before = get().watch!.lives.map(l => l.vol.toFixed(2)).join("/");
+      th?.focus(); for (let i = 0; i < 20; i++) th?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })); await sleep(400);
+      log("MULTILIVE volumes antes:", before, "depois de mexer na última tela:", get().watch!.lives.map(l => `${l.nick}=${l.vol.toFixed(2)}`).join(" "));
+      document.querySelectorAll<HTMLElement>("[data-hud]").forEach(x => (x.style.opacity = "1")); wiggle(); await sleep(300); await T.shot("multilive-volume-telas");
+      document.querySelectorAll<HTMLElement>("[data-hud]").forEach(x => (x.style.opacity = ""));
+      wiggle(); log("HUD multilive, mexeu no centro:", hud()); await sleep(1000); log("HUD multilive, centro 1 s parado:", hud());
+      wiggle(0.25); log("HUD multilive, mexeu numa tela:", hud()); await sleep(1000); log("HUD multilive, 1 s parado:", hud()); await sleep(2800); log("HUD multilive, 3,8 s parado:", hud()); await T.shot("multilive-parado");
       closeLive(w.lives[1].liveId); await sleep(2500);
       log("MULTILIVE depois de fechar uma:", get().watch!.lives.map(l => l.nick).join(", "), "| online:", JSON.stringify(get().users.map(u => [u.nick, (u as any).watchingAll])));
       await T.shot("multilive-uma");
@@ -305,12 +324,20 @@ function dragSep(el: HTMLElement, frac: number) {
   ev("pointerup", to, 0);
 }
 
+// controles visíveis? e o cursor em cima do vídeo
+function hud() {
+  const p = document.querySelector("[data-slot='media-player']") as HTMLElement | null;
+  const v = p?.querySelector("video") as HTMLElement | null;
+  const bars = [...document.querySelectorAll("[data-slot='media-player-controls']")].map(b => getComputedStyle(b).opacity).join("/");
+  return `${p?.hasAttribute("data-controls-visible") ? "visível" : "escondido"} (opacidade ${bars}, cursor ${v ? getComputedStyle(v).cursor : "?"})`;
+}
+
 // "mexe o mouse" em cima do player para a barra de controles (que se esconde sozinha) aparecer no print
-function wiggle() {
+function wiggle(fx = 0.5) {
   const el = document.querySelector("[data-slot='media-player']") as HTMLElement; if (!el) return;
   const r = el.getBoundingClientRect();
-  for (const dx of [0, 6, 12]) el.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: r.left + r.width / 2 + dx, clientY: r.top + r.height / 2 }));
-  el.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
+  for (const dx of [0, 6, 12]) el.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: r.left + r.width * fx + dx, clientY: r.top + r.height / 2 }));
+  el.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: r.left + r.width * fx, clientY: r.top + r.height / 2 }));
 }
 
 // Bancada de fps: quantos quadros cada método de captura entrega
