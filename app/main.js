@@ -1,6 +1,6 @@
 // Transmitada — processo principal (Electron)
 "use strict";
-const { app, BrowserWindow, ipcMain, desktopCapturer, screen, MessageChannelMain, Menu, shell, clipboard, session, globalShortcut, Notification, Tray, nativeImage, dialog } = require("electron");
+const { app, BrowserWindow, ipcMain, desktopCapturer, screen, MessageChannelMain, Menu, shell, clipboard, session, globalShortcut, Notification, Tray, nativeImage, dialog, net } = require("electron");
 const { readZip, writeZip } = require("./zip");
 const path = require("path");
 const fs = require("fs");
@@ -376,6 +376,26 @@ ipcMain.handle("sounds:export", async () => {
   console.log(`[som] exportados ${own.length} som(ns)`);
   return { ok: true, count: own.length, file };
 });
+// Troca os sons próprios pelos que estiverem no .zip (só os que têm nome de som do Transmitada)
+function importSoundsZip(buf) {
+  const found = new Map();   // nome do som -> { ext, entry }
+  for (const e of readZip(buf)) {
+    if (e.dir || /(^|\/)__MACOSX\//.test(e.name)) continue;
+    const m = /^(.+)\.([a-z0-9]+)$/i.exec(path.posix.basename(e.name.replace(/\\/g, "/")));
+    if (!m) continue;
+    const name = m[1].toLowerCase(), ext = m[2].toLowerCase();
+    if (!SOUND_NAMES.includes(name) || !SOUND_EXTS.includes(ext) || !e.size || e.size > MAX_SOUND || found.has(name)) continue;
+    found.set(name, { ext, entry: e });
+  }
+  if (!found.size) return { ok: false, error: "Esse .zip não tem nenhum som do Transmitada (os nomes estão no LEIA-ME da pasta de sons)." };
+  const data = [...found].map(([name, { ext, entry }]) => ({ name, ext, buf: entry.read() }));   // lê tudo antes de trocar algum
+  fs.mkdirSync(SOUNDS_DIR(), { recursive: true });
+  for (const { name, ext, buf } of data) {
+    for (const x of SOUND_EXTS) try { fs.unlinkSync(path.join(SOUNDS_DIR(), `${name}.${x}`)); } catch {}
+    fs.writeFileSync(path.join(SOUNDS_DIR(), `${name}.${ext}`), buf);
+  }
+  return { ok: true, count: found.size, names: [...found.keys()] };
+}
 ipcMain.handle("sounds:import", async () => {
   let file = testZip();
   if (!file) {
@@ -384,27 +404,28 @@ ipcMain.handle("sounds:import", async () => {
     if (r.canceled || !r.filePaths[0]) return { ok: false, canceled: true };
     file = r.filePaths[0];
   }
-  const found = new Map();   // nome do som -> { ext, entry }
+  let r;
   try {
     if (fs.statSync(file).size > 100 * 1024 * 1024) throw new Error("o arquivo é grande demais");
-    for (const e of readZip(fs.readFileSync(file))) {
-      if (e.dir || /(^|\/)__MACOSX\//.test(e.name)) continue;
-      const m = /^(.+)\.([a-z0-9]+)$/i.exec(path.posix.basename(e.name.replace(/\\/g, "/")));
-      if (!m) continue;
-      const name = m[1].toLowerCase(), ext = m[2].toLowerCase();
-      if (!SOUND_NAMES.includes(name) || !SOUND_EXTS.includes(ext) || !e.size || e.size > MAX_SOUND || found.has(name)) continue;
-      found.set(name, { ext, entry: e });
-    }
-    if (!found.size) return { ok: false, error: "Esse .zip não tem nenhum som do Transmitada (os nomes estão no LEIA-ME da pasta de sons)." };
-    const data = [...found].map(([name, { ext, entry }]) => ({ name, ext, buf: entry.read() }));   // lê tudo antes de trocar algum
-    fs.mkdirSync(SOUNDS_DIR(), { recursive: true });
-    for (const { name, ext, buf } of data) {
-      for (const x of SOUND_EXTS) try { fs.unlinkSync(path.join(SOUNDS_DIR(), `${name}.${x}`)); } catch {}
-      fs.writeFileSync(path.join(SOUNDS_DIR(), `${name}.${ext}`), buf);
-    }
+    r = importSoundsZip(fs.readFileSync(file));
   } catch (e) { return { ok: false, error: "Não consegui importar: " + e.message }; }
-  console.log(`[som] importados ${found.size} som(ns): ${[...found.keys()].join(", ")}`);
-  return { ok: true, count: found.size, names: [...found.keys()] };
+  if (r.ok) console.log(`[som] importados ${r.count} som(ns): ${r.names.join(", ")}`);
+  return r;
+});
+// Pacote de sons opcional (os sons do dono do projeto), guardado numa release separada do GitHub ("sons"): não vai no
+// instalador nem no git. Baixa e importa como um .zip comum. TRANSMITADA_SOUNDS_PACK_URL troca o endereço (testes).
+const SOUNDS_PACK_URL = process.env.TRANSMITADA_SOUNDS_PACK_URL || "https://github.com/WilzoZiza/transmitada/releases/download/sons/Sons-do-Transmitada.zip";
+ipcMain.handle("sounds:pack", async () => {
+  let r;
+  try {
+    const res = await net.fetch(SOUNDS_PACK_URL, { cache: "no-store" });
+    if (!res.ok) throw new Error(res.status === 404 ? "o pacote ainda não está no GitHub" : `o GitHub respondeu ${res.status}`);
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length > 100 * 1024 * 1024) throw new Error("o pacote é grande demais");
+    r = importSoundsZip(buf);
+  } catch (e) { console.error("[som] pacote:", e.message); return { ok: false, error: "Não consegui baixar o pacote de sons: " + e.message }; }
+  if (r.ok) console.log(`[som] pacote baixado: ${r.count} som(ns)`);
+  return r;
 });
 
 // ------------------------------------------------------------ Telas e janelas

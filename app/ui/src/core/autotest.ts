@@ -2,7 +2,7 @@
 import { T, log, sleep } from "./util";
 import { get, set, allTiles } from "./store";
 import { L, startLive, stopLive, changeSource, addSource, removeSource } from "./live";
-import { watchLive, setTileOn, toggleSolo, closeLive, setPersonVolume } from "./watch";
+import { watchLive, setTileOn, toggleSolo, closeLive, setPersonVolume, setAppVolume, toggleAppMute, audioStats } from "./watch";
 import { openPicker, openNotes, doLogin, switchRoom, changeHostPassword, kickUser, amOwner } from "./session";
 import { conn } from "./conn";
 import { S, saveSettings } from "./settings";
@@ -135,6 +135,42 @@ export async function runAutotest(kind: string) {
       await sleep(1200); log("SPLIT depois do duplo clique:", JSON.stringify(S().splits), sizes()); await sleep(800);
       await setTileOn(k("v1"), false); log("MULTI desliguei v1"); await sleep(2500); await T.shot("view-desligada"); await sleep(2000);
       await setTileOn(k("v1"), true); toggleSolo(k("v0")); log("MULTI liguei v1 e ampliei v0"); await sleep(2500); await T.shot("view-foco");
+    } else if (kind === "soundspack") {
+      // Pacote de sons opcional (TRANSMITADA_SOUNDS_PACK_URL = endereço de teste): baixa, importa e toca um
+      const r = await T.soundsPack();
+      log("PACOTE", JSON.stringify(r), "| volume dos sons:", Math.round((S().soundVol ?? 0.05) * 100) + "%");
+      set({ settingsOpen: true }); await sleep(1500);
+      document.querySelector("[data-slot='sounds-pack']")?.scrollIntoView({ block: "center" }); await sleep(500);
+      await T.shot("sons-pacote");
+    } else if (kind === "appmix") {
+      // Mixer de quem assiste: o som de cada app de quem transmite chega numa faixa própria e tem volume próprio
+      await watchLive(await firstLive());
+      let e = get().watch?.lives[0];
+      for (let i = 0; i < 30 && !e?.apps.length; i++) { await sleep(1000); e = get().watch?.lives[0]; }
+      log("APPMIX apps:", e?.apps.map(a => `${a.exe}=${a.name} (${a.slot}${a.icon ? ", ícone" : ""})`).join(", ") || "nenhum", "| mixagem junto:", !!e?.audio);
+      await sleep(4000);
+      log("APPMIX chegando:", (await audioStats()).join(" | "));
+      set({ statsOpen: false });
+      wiggle(); await sleep(300);
+      (document.querySelector("[data-slot='mixer-toggle']") as HTMLElement | null)?.click();
+      await sleep(900);
+      log("APPMIX canais no mixer:", document.querySelectorAll("[data-slot='mixer-strip']").length);
+      await T.shot("mixer");
+      e = get().watch!.lives[0];
+      if (e.apps[0]) {
+        setAppVolume(e.liveId, e.apps[0].slot, 0.3, true);
+        if (e.apps[1]) toggleAppMute(e.liveId, e.apps[1].slot);
+        await sleep(600);
+        const els = [...document.querySelectorAll("[data-slot='person-audio']")] as HTMLAudioElement[];
+        log("APPMIX volumes dos elementos:", els.map(a => a.volume.toFixed(2)).join(" "), "| salvo:", JSON.stringify(S().watchAppVol?.[e.nick] || {}));
+        wiggle(); await sleep(300); await T.shot("mixer-ajustado");
+      }
+      set({ theater: true }); await sleep(1200); wiggle(); await sleep(300);
+      if (!document.querySelector("[data-slot='mixer']")) (document.querySelector("[data-slot='mixer-toggle']") as HTMLElement | null)?.click();
+      await sleep(800); await T.shot("mixer-teatro");
+      log("APPMIX teatro: seta", !!document.querySelector("[data-slot='mixer-toggle']"), "mixer", !!document.querySelector("[data-slot='mixer']"));
+      await sleep(5000);
+      log("APPMIX chegando depois:", (await audioStats()).join(" | "));
     } else if (kind === "multilive") {
       // assiste duas pessoas ao mesmo tempo (rodar dois "host" antes), mexe no volume de uma e fecha a outra
       while (get().lives.length < 2) await sleep(500);

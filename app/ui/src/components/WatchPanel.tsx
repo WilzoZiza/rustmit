@@ -1,12 +1,13 @@
 import * as React from "react";
-import { ChartLineUp, Users, PictureInPicture, FilmSlate, SignOut, ArrowsOutSimple, Power, PauseCircle, UsersThree, X, Eye, UserPlus, SpeakerHigh, SpeakerSlash, Plus } from "@phosphor-icons/react";
+import { ChartLineUp, Users, PictureInPicture, FilmSlate, SignOut, ArrowsOutSimple, Power, PauseCircle, UsersThree, X, Eye, UserPlus, SpeakerHigh, SpeakerSlash, Plus, CaretUp, SlidersHorizontal } from "@phosphor-icons/react";
 import { useApp, set, allTiles, type Tile, type WatchLive } from "@/core/store";
-import { leaveToHome, setTileOn, toggleSolo, closeLive, watchLive, canMulti, setPersonVolume, togglePersonMute, MAX_WATCH } from "@/core/watch";
+import { leaveToHome, setTileOn, toggleSolo, closeLive, watchLive, canMulti, setPersonVolume, togglePersonMute, setAppVolume, toggleAppMute, MAX_WATCH } from "@/core/watch";
 import { toast } from "@/core/util";
 import { MediaPlayer, MediaPlayerAudio, MediaPlayerControls, MediaPlayerVolume, MediaPlayerFullscreen, MediaPlayerVolumeIndicator, useMediaPlayerHold } from "@/components/ui/media-player";
 import { Sortable, SortableContent, SortableItem } from "@/components/ui/sortable";
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from "@/components/ui/resizable";
 import { Slider } from "@/components/ui/slider";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { S, saveSettings } from "@/core/settings";
 import { Button } from "@/components/ui/button";
 import { StreamVideo, IconBtn, LiveBadge, Avatar, SectionTitle } from "./bits";
@@ -22,6 +23,7 @@ export function WatchPanel() {
   const [order, setOrder] = React.useState<string[]>([]);
   const [master, setMaster] = React.useState({ vol: 1, muted: false });
   const [peopleOpen, setPeopleOpen] = React.useState(false);
+  const [mixerOpen, setMixerOpen] = React.useState(false);
   const rootRef = React.useRef<HTMLDivElement>(null);
   useSeparatorLines(rootRef);
 
@@ -44,7 +46,7 @@ export function WatchPanel() {
       if (k === "p") pip();
       if (k === "m" && audioRef.current) audioRef.current.muted = !audioRef.current.muted;
       if (k === "f") { const el = document.querySelector("[data-slot='media-player']") as HTMLElement; document.fullscreenElement ? document.exitFullscreen() : el?.requestFullscreen(); }
-      if (e.key === "Escape" && !document.fullscreenElement) { if (peopleOpen) setPeopleOpen(false); else set({ theater: false }); }
+      if (e.key === "Escape" && !document.fullscreenElement) { if (mixerOpen) setMixerOpen(false); else if (peopleOpen) setPeopleOpen(false); else set({ theater: false }); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -134,7 +136,12 @@ export function WatchPanel() {
         "[&:not([data-controls-visible])]:cursor-none [&:not([data-controls-visible])_*]:cursor-none!",
         "[&:not([data-controls-visible])_[data-hud]]:pointer-events-none [&:not([data-controls-visible])_[data-hud]]:opacity-0!")}>
         <MediaPlayerAudio ref={audioRef} className="hidden" />
-        {watch.lives.map(l => <PersonAudio key={l.liveId} stream={l.audio} volume={master.muted || l.muted ? 0 : master.vol * l.vol} />)}
+        {/* som de cada pessoa: cada app numa faixa (volume = geral × pessoa × app) ou, de app/servidor antigo, tudo junto */}
+        {watch.lives.flatMap(l => {
+          const base = master.muted || l.muted ? 0 : master.vol * l.vol;
+          return l.apps.length ? l.apps.map(a => <PersonAudio key={`${l.liveId}:${a.slot}`} stream={a.stream} volume={a.muted ? 0 : base * a.vol} />)
+            : [<PersonAudio key={l.liveId} stream={l.audio} volume={base} />];
+        })}
         {/* telas ligadas: arraste a tela para reordenar e as divisórias para redimensionar (duplo clique iguala) */}
         <Sortable value={grid} getItemValue={c => c.key} orientation="mixed" onValueChange={items => setOrder([...items.map(c => c.key), ...strip.map(c => c.key)])}>
           <SortableContent className="flex min-h-0 flex-1">{layout()}</SortableContent>
@@ -149,11 +156,13 @@ export function WatchPanel() {
         )}
         <MediaPlayerVolumeIndicator />
         {peopleOpen && <PeoplePanel onClose={() => setPeopleOpen(false)} bottom={strip.length > 0} />}
+        {mixerOpen && <MixerPanel onClose={() => setMixerOpen(false)} bottom={strip.length > 0} theater={theater} />}
 
         {/* modo teatro: sem a barra, só o botão de volume no canto; clicar nele abre o slider (some junto quando o mouse para; T ou Esc sai do teatro) */}
         {theater ? (<>
           <MediaPlayerControls className={cn("chamfer-sm glass absolute right-auto bottom-3 left-3 flex items-center rounded-xl border px-2 py-1.5", strip.length > 0 && "bottom-[130px]")}>
             <MediaPlayerVolume clickToOpen sliderClassName="w-32" />
+            <MixerToggle open={mixerOpen} onClick={() => setMixerOpen(!mixerOpen)} />
           </MediaPlayerControls>
           {/* no canto oposto ao volume: sair do teatro sem precisar do Esc/T */}
           <MediaPlayerControls className={cn("chamfer-sm glass absolute right-3 bottom-3 left-auto flex items-center rounded-xl border px-1.5 py-1.5", strip.length > 0 && "bottom-[130px]")}>
@@ -162,6 +171,7 @@ export function WatchPanel() {
         </>) : (
         <MediaPlayerControls className={cn("chamfer-sm glass absolute inset-x-3 bottom-3 flex items-center gap-1.5 rounded-xl border px-3 py-2", strip.length > 0 && "bottom-[130px]")}>
           <MediaPlayerVolume expandable />
+          <MixerToggle open={mixerOpen} onClick={() => setMixerOpen(!mixerOpen)} />
           <div className="ml-2 flex min-w-0 flex-1 items-center gap-2">
             <LiveBadge />
             <span className="truncate font-semibold">{title}</span>
@@ -182,6 +192,75 @@ export function WatchPanel() {
   );
 }
 
+// Seta ao lado do volume geral: abre o mixer (volume de cada app de quem transmite)
+function MixerToggle({ open, onClick }: { open: boolean; onClick: () => void }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button type="button" data-slot="mixer-toggle" aria-label="Mixer: volume de cada app" aria-expanded={open} onClick={onClick}
+          className={cn("chamfer-sm -ml-1 inline-grid h-8 w-5 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
+            open && "bg-primary/20 text-foreground")}>
+          <CaretUp size={13} weight="bold" className={cn("transition-transform", open && "rotate-180")} />
+        </button>
+      </TooltipTrigger>
+      <TooltipContent>Mixer: volume de cada app</TooltipContent>
+    </Tooltip>
+  );
+}
+
+// Mixer de quem assiste: um canal (fader em pé) para cada app que a pessoa está transmitindo. Mexe só no seu som;
+// fica salvo por apelido + app. Assistindo várias pessoas, cada uma tem o seu grupo com o canal "Tudo" (volume dela).
+function MixerPanel({ onClose, bottom, theater }: { onClose: () => void; bottom: boolean; theater: boolean }) {
+  const watch = useApp(s => s.watch);
+  useMediaPlayerHold(true);   // aberto, os controles não somem
+  if (!watch) return null;
+  const many = watch.lives.length > 1;
+  const y = (theater ? 62 : 74) + (bottom ? 122 : 0);
+  return (
+    <div data-slot="mixer" style={{ bottom: y }} onClick={e => e.stopPropagation()} onPointerDown={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}
+      className="chamfer glass absolute left-3 z-30 flex max-w-[calc(100%-24px)] flex-col gap-2 rounded-xl border p-3 shadow-xl">
+      <div className="flex items-center gap-2">
+        <SlidersHorizontal size={18} /><b className="flex-1">Mixer</b>
+        <span className="mr-1 text-xs text-muted-foreground">só muda o seu som</span>
+        <IconBtn icon={X} label="Fechar (Esc)" size={14} className="size-7" onClick={onClose} />
+      </div>
+      <div className="flex gap-3 overflow-x-auto pb-0.5">
+        {watch.lives.map(l => (
+          <div key={l.liveId} className="flex shrink-0 flex-col gap-1.5">
+            {many && <div className="flex items-center gap-1.5 px-0.5 text-xs font-semibold"><Avatar nick={l.nick} size={18} /><span className="max-w-[160px] truncate">{l.nick}</span></div>}
+            <div className="flex gap-1.5">
+              {many && <MixerStrip name="Tudo" title={`Volume de ${l.nick}`} vol={l.vol} muted={l.muted} accent
+                onChange={(v, p) => setPersonVolume(l.liveId, v, p)} onMute={() => togglePersonMute(l.liveId)} icon={<Avatar nick={l.nick} size={20} />} />}
+              {l.apps.map(a => (
+                <MixerStrip key={a.slot} name={a.name} title={`${a.name} (${a.exe})`} vol={a.vol} muted={a.muted}
+                  onChange={(v, p) => setAppVolume(l.liveId, a.slot, v, p)} onMute={() => toggleAppMute(l.liveId, a.slot)}
+                  icon={a.icon ? <img src={a.icon} alt="" draggable={false} className="size-5 object-contain" /> : <SpeakerHigh size={18} />} />
+              ))}
+              {!l.apps.length && (
+                <p className="w-[220px] self-center px-1 text-xs text-muted-foreground">
+                  {l.overlay ? "Conectando…" : l.audio ? `O som de ${l.nick} vem todo junto: o app de quem transmite ou o servidor é de uma versão antiga.` : `${l.nick} não está transmitindo o som de nenhum app agora.`}
+                </p>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+function MixerStrip({ name, title, vol, muted, onChange, onMute, icon, accent }:
+  { name: string; title: string; vol: number; muted: boolean; onChange: (v: number, persist: boolean) => void; onMute: () => void; icon: React.ReactNode; accent?: boolean }) {
+  const v = muted ? 0 : vol;
+  return (
+    <div data-slot="mixer-strip" title={title} className={cn("chamfer-sm flex w-[74px] shrink-0 flex-col items-center gap-1.5 rounded-md border bg-background/30 px-1 pt-2 pb-2.5", accent && "border-primary/50 bg-primary/10")}>
+      <span className="text-[11px] text-muted-foreground tabular-nums">{Math.round(v * 100)}%</span>
+      <Slider orientation="vertical" aria-label={`Volume de ${name}`} min={0} max={1} step={0.01} value={[v]} className="h-28 data-[orientation=vertical]:min-h-28"
+        onValueChange={x => onChange(x[0], false)} onValueCommit={x => onChange(x[0], true)} />
+      <IconBtn icon={v === 0 ? SpeakerSlash : SpeakerHigh} label={muted ? `Ligar o som de ${name}` : `Silenciar ${name}`} size={14} className="size-7" active={muted} onClick={onMute} />
+      <div className="grid size-6 place-items-center">{icon}</div>    </div>
+  );
+}
+
 // Som de uma pessoa (cada transmissão toca no seu próprio elemento)
 function PersonAudio({ stream, volume }: { stream: MediaStream | null; volume: number }) {
   const ref = React.useRef<HTMLAudioElement>(null);
@@ -191,7 +270,9 @@ function PersonAudio({ stream, volume }: { stream: MediaStream | null; volume: n
     if (stream) a.play().catch(() => {});
   }, [stream]);
   React.useEffect(() => { if (ref.current) ref.current.volume = Math.max(0, Math.min(1, volume)); }, [volume]);
-  return <audio ref={ref} autoPlay className="hidden" />;
+  // nos testes automáticos não toca nada nas caixas de som (o volume continua valendo, para conferir)
+  const silent = useApp(s => !!s.appInfo?.autotest);
+  return <audio ref={ref} autoPlay muted={silent} data-slot="person-audio" className="hidden" />;
 }
 
 // Volume de uma pessoa no canto inferior direito da tela dela (assistindo mais de uma transmissão): aparece com o

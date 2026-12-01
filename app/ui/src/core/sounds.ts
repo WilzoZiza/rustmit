@@ -30,7 +30,9 @@ async function soundUrl(name: SoundName): Promise<[string, boolean]> {
   return [url, true];
 }
 
-export const soundVolume = () => { const v = S().soundVol; return typeof v === "number" ? v : 0.5; };
+// Começa baixinho (5%): quem quiser aumenta em Configurações → Sons de aviso
+export const SOUND_VOL_DEFAULT = 0.05;
+export const soundVolume = () => { const v = S().soundVol; return typeof v === "number" ? v : SOUND_VOL_DEFAULT; };
 let lastAt = 0;
 /** Toca um som de aviso. `test` (botão de testar) ignora as chaves liga/desliga e o intervalo mínimo. */
 export async function playSound(name: SoundName, test = false) {

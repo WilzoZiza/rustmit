@@ -58,7 +58,10 @@ rodar com um `host` e uma janela verde que esconde o cursor), `kick` + `kicktry`
 +200 desligada; testa troca de sala e novidades: usar com `TRANSMITADA_UPDATE_URL` e `TRANSMITADA_NOTES_URL`),
 `update` (hospeda em teste e espera o aviso de versão nova, confere que nada baixa sozinho e clica em "Baixar": usar com
 `TRANSMITADA_UPDATE_URL` + `TRANSMITADA_HOST_TEST=1`), `hostpass` (hospeda e troca a senha; rodar um `viewer` com a senha
-antiga junto: ele precisa cair e não voltar), `theater`, `picker`, `livepicker`, `settings`, `themeedit`, `home`, `fpsbench`, `hostserver`.
+antiga junto: ele precisa cair e não voltar), `appmix` (com um `host`: confere o som de cada app em faixa própria, abre o
+mixer pela seta, mexe no volume e tira prints `mixer*`; log `APPMIX`; o som de quem assiste fica mudo no autotest; dá para
+juntar um `viewer` do app instalado antigo com `--mute-audio` para conferir que ele recebe a mixagem), `soundspack` (começa na
+tela inicial; "Baixar pacote" de `TRANSMITADA_SOUNDS_PACK_URL`; log `PACOTE`), `theater`, `picker`, `livepicker`, `settings`, `themeedit`, `home`, `fpsbench`, `hostserver`.
 - Com `TRANSMITADA_AUTOTEST` a janela abre centralizada no monitor principal (o usuário usa o outro enquanto testa).
 - `TRANSMITADA_SHOT=<pasta>` salva prints (`T.shot("nome")` no autotest). `TRANSMITADA_ANIM=1` abre uma janela de
   animação para medir fps. `TRANSMITADA_UPDATE_URL` aponta o atualizador para um feed de teste
@@ -172,9 +175,11 @@ antiga junto: ele precisa cair e não voltar), `theater`, `picker`, `livepicker`
   (`settings.soundsPresence`, **ligado por padrão desde a 1.3.8**: desligado o usuário achou que era bug), "alguém entrou/saiu". Pedido do usuário: **pouquíssimos lugares**,
   nada de som em clique/hover. Padrões em `ui/public/sons/*.wav` (placeholders gerados por código); arquivo com o mesmo
   nome em `%APPDATA%\Transmitada\sons` substitui (IPC `sounds:get`). Sons de jogos (ex.: Cyberpunk) só nessa pasta
-  local, nunca no repositório/instalador. Saída/volta em menos de 3 s (reconexão, troca de codec) não toca. Log: `[som]`.
+  local, nunca no repositório/instalador; o pacote do usuário fica só como arquivo `Sons-do-Transmitada.zip` na release
+  **`sons`** do GitHub (separada, nunca marcada como latest) e o botão "Baixar pacote" (`sounds:pack`, `net.fetch`; teste com
+  `TRANSMITADA_SOUNDS_PACK_URL`) importa igual ao .zip. Volume dos sons começa em **5%** (`SOUND_VOL_DEFAULT`). Saída/volta em menos de 3 s (reconexão, troca de codec) não toca. Log: `[som]`.
   Para passar os sons aos amigos: **Exportar .zip / Importar .zip** em Configurações → Sons de aviso (`sounds:export`/
-  `sounds:import` no `main.js`, zip sem dependências em `app/zip.js`; importar troca só os sons que estão no .zip e apaga
+  `sounds:import` no `main.js`, zip sem dependências em `app/zip.js`, `importSoundsZip`; importar troca só os sons que estão no .zip e apaga
   o mesmo som com outra extensão). Os "Sons da sala" (o servidor manda os sons de quem hospeda) foram deixados de lado a
   pedido do usuário; o código está guardado na branch local `sons-sala`, sem testar.
   Som `atualizacao` só quando a pessoa clica em "Procurar agora" e acha versão nova (`checkUpdate`); a busca
@@ -195,3 +200,11 @@ antiga junto: ele precisa cair e não voltar), `theater`, `picker`, `livepicker`
   incluindo "desativado no Gerenciador de Tarefas" (`StartupApproved\Run`, primeiro byte ímpar). Não pôr aspas nos
   `args` do `setLoginItemSettings` (o Electron já põe). `build/installer.nsh` apaga a entrada só na desinstalação de
   verdade (`${isUpdated}` falso), nunca na troca de versão do atualizador. Log: `[inicio]`.
+- Mixer de quem assiste (1.3.12+): além da mixagem (`audio`), quem transmite manda o som de cada app (um por exe) numa
+  faixa própria `a:<n>` (`audio.ts` `appOutputs` → `live.ts` `syncAppProducers`, só com a feature `appaudio` do servidor e
+  `info.appAudio` no `startLive`). O servidor manda para cada espectador só o que ele entende: `consume` com `appAudio: true`
+  recebe as faixas dos apps e não a mixagem; app antigo só a mixagem. Interface: seta (`MixerToggle`) ao lado do volume
+  geral (barra e teatro) abre o `MixerPanel` (faders em pé com ícone; nome só no tooltip, a pedido); volume final = geral ×
+  pessoa × app, salvo em `settings.watchAppVol[apelido][exe]`. Apps desmarcados por quem transmite não viram faixa.
+  `consume` é um de cada vez (fila no app `consumeQueued` e no servidor `v.lock`): faixas chegando em rajada consumiam o
+  mesmo produtor duas vezes e o último "consume" apagava as telas. Captura de app que termina só fecha a faixa depois de 5 s.

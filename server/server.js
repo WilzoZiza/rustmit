@@ -103,6 +103,12 @@ function cleanAvatar(a) {
   a = String(a || "");
   return a.length <= MAX_AVATAR && /^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(a) ? a : null;
 }
+// Espaços das faixas: vídeo ("video" nas versões antigas, v0..v3), "audio" (o som todo junto) e, desde o app 1.3.12,
+// "a:<n>" = o som de um app só (quem assiste ajusta o volume de cada app). Apps antigos só recebem o "audio".
+const isVideoSlot = k => k === "video" || /^v\d$/.test(k);
+const isAppSlot = k => /^a:\d{1,2}$/.test(String(k));
+const MAX_APP_AUDIO = 12;
+const cleanIcon = a => { a = String(a || ""); return a.length <= 16000 && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(a) ? a : null; };
 function usersList() { return [...clients.values()].filter(c => c.authed).map(c => ({ id: c.id, nick: c.nick, avatar: c.avatar || null, owner: !!c.owner, live: !!c.liveId,
   watching: [...c.watching][0] || null, watchingAll: [...c.watching] })); }
 function pushPresence() { broadcast("lives", livesList()); broadcast("users", usersList()); }
@@ -184,6 +190,32 @@ function checkProof(c, proof) {
   const got = Buffer.from(String(proof || ""), "hex");
   if (got.length !== expected.length || !crypto.timingSafeEqual(got, expected)) throw new Error("Senha incorreta");
 }
+// incremental: true → só cria o que falta e devolve a lista de espaços ativos (o app novo);
+// sem ele, recria tudo (comportamento das versões antigas).
+// appAudio: true (app 1.3.12+) → recebe o som de cada app separado em vez do "audio", quando quem transmite manda
+// separado; os apps antigos continuam recebendo só o "audio" (tudo junto).
+async function consumeNow(c, { rtpCapabilities, incremental, liveId, appAudio }) {
+  const { l, v } = viewerOf(c, liveId); if (!l || !v) throw new Error("Essa transmissão já acabou");
+  const split = !!appAudio && !!l.info.appAudio;
+  const wanted = slot => (isAppSlot(slot) ? split : slot === "audio" ? !split : true);
+  const out = [];
+  for (const [slot, producer] of l.producers) {
+    if (!wanted(slot)) continue;
+    if (v.consumers.has(slot)) {
+      if (incremental && v.consumers.get(slot).producerId === producer.id) continue;
+      v.consumers.get(slot).close(); v.consumers.delete(slot);
+    }
+    if (!l.router.canConsume({ producerId: producer.id, rtpCapabilities })) continue;
+    const consumer = await v.transport.consume({ producerId: producer.id, rtpCapabilities, paused: true });
+    v.consumers.set(slot, consumer);
+    consumer.on("producerclose", () => { if (v.consumers.get(slot) === consumer) v.consumers.delete(slot); });
+    out.push({ id: consumer.id, producerId: producer.id, kind: producer.kind, slot, label: producer.appData?.label || "", rtpParameters: consumer.rtpParameters,
+      ...(isAppSlot(slot) ? { exe: producer.appData.exe || "", icon: producer.appData.icon || null } : {}) });
+  }
+  for (const slot of [...v.consumers.keys()]) if (!l.producers.has(slot) || !wanted(slot)) { v.consumers.get(slot).close(); v.consumers.delete(slot); }
+  return incremental ? { added: out, slots: [...l.producers.keys()].filter(wanted) } : out;
+}
+
 const methods = {
   async login(c, { nick, proof, version, cid, avatar }) {
     checkProof(c, proof);
@@ -194,7 +226,7 @@ const methods = {
     log(`entrou: ${nick} (v${version || "?"})`);
     dropDuplicates(c);
     setTimeout(pushPresence, 0);
-    return { id: c.id, owner: c.owner, lives: livesList(), users: usersList(), rtpCapabilities: null, features: ["multiwatch", "avatar", "peek", "kick"] };
+    return { id: c.id, owner: c.owner, lives: livesList(), users: usersList(), rtpCapabilities: null, features: ["multiwatch", "avatar", "peek", "kick", "appaudio"] };
   },
   // Espiar a sala sem entrar (seletor de salas do app): quem está online e quem está ao vivo. Pede a senha
   // (a mesma prova do login), não aparece para ninguém e a conexão é fechada pelo app logo depois.
@@ -230,7 +262,7 @@ const methods = {
     const router = await worker.createRouter({ mediaCodecs: MEDIA_CODECS });
     const id = crypto.randomBytes(6).toString("hex");
     const l = { id, owner: c, title: String(title || "").slice(0, 60), startedAt: Date.now(), router,
-                producers: new Map(), viewers: new Map(), info: info || {}, thumb: null };
+                producers: new Map(), viewers: new Map(), info: { ...(info || {}), appAudio: !!info?.appAudio }, thumb: null };
     lives.set(id, l); c.liveId = id;
     log(`ao vivo: ${c.nick} ${JSON.stringify(info || {})}`);
     return { liveId: id, rtpCapabilities: router.rtpCapabilities };
@@ -252,13 +284,16 @@ const methods = {
   async produce(c, { transportId, kind, rtpParameters, appData }) {
     const l = lives.get(c.liveId); if (!l) throw new Error("Você não está ao vivo");
     const t = c.transports.get(transportId);
-    const slot = kind === "audio" ? "audio" : String(appData?.slot || "video").slice(0, 8);
-    const videos = [...l.producers.keys()].filter(k => k !== "audio");
+    const slot = kind === "audio" ? (isAppSlot(appData?.slot) ? appData.slot : "audio") : String(appData?.slot || "video").slice(0, 8);
+    if (kind === "video" && !isVideoSlot(slot)) throw new Error("Espaço de vídeo inválido");
+    if (isAppSlot(slot) && !l.producers.has(slot) && [...l.producers.keys()].filter(isAppSlot).length >= MAX_APP_AUDIO) throw new Error("Apps de áudio demais");
+    const videos = [...l.producers.keys()].filter(isVideoSlot);
     if (kind === "video" && !l.producers.has(slot) && videos.length >= 4) throw new Error("Máximo de 4 telas por transmissão");
     const old = l.producers.get(slot); if (old) old.close();
-    const producer = await t.produce({ kind, rtpParameters, appData: { ...(appData || {}), slot, label: String(appData?.label || "").slice(0, 60) } });
+    const producer = await t.produce({ kind, rtpParameters, appData: { slot, label: String(appData?.label || "").slice(0, 60),
+      ...(isAppSlot(slot) ? { exe: String(appData?.exe || "").slice(0, 80), icon: cleanIcon(appData?.icon) } : {}) } });
     l.producers.set(slot, producer);
-    l.info.sources = [...l.producers.keys()].filter(k => k !== "audio").length;
+    l.info.sources = [...l.producers.keys()].filter(isVideoSlot).length;
     // espectadores já assistindo recebem a nova faixa
     for (const v of l.viewers.values()) notify(v.client.ws, "newProducer", { liveId: l.id, kind, slot });
     pushPresence();
@@ -268,7 +303,7 @@ const methods = {
     const l = lives.get(c.liveId); if (!l) return {};
     const p = l.producers.get(slot); if (!p || slot === "audio") return {};
     p.close(); l.producers.delete(slot);
-    l.info.sources = [...l.producers.keys()].filter(k => k !== "audio").length;
+    l.info.sources = [...l.producers.keys()].filter(isVideoSlot).length;
     for (const v of l.viewers.values()) {
       const cons = v.consumers.get(slot); if (cons) { cons.close(); v.consumers.delete(slot); }
       notify(v.client.ws, "producerClosed", { liveId: l.id, slot });
@@ -278,7 +313,7 @@ const methods = {
   },
   async updateLive(c, { info, title }) {
     const l = lives.get(c.liveId); if (!l) return {};
-    if (info) l.info = { ...l.info, ...info };
+    if (info) l.info = { ...l.info, ...info, appAudio: l.info.appAudio };   // o modo de áudio vale desde o início
     if (title !== undefined) l.title = String(title).slice(0, 60);
     pushPresence();
     return {};
@@ -300,24 +335,11 @@ const methods = {
     pushPresence();
     return { rtpCapabilities: l.router.rtpCapabilities, transport: p, info: l.info, nick: l.owner.nick };
   },
-  // incremental: true → só cria o que falta e devolve a lista de espaços ativos (o app novo);
-  // sem ele, recria tudo (comportamento das versões antigas).
-  async consume(c, { rtpCapabilities, incremental, liveId }) {
-    const { l, v } = viewerOf(c, liveId); if (!l || !v) throw new Error("Essa transmissão já acabou");
-    const out = [];
-    for (const [slot, producer] of l.producers) {
-      if (v.consumers.has(slot)) {
-        if (incremental && v.consumers.get(slot).producerId === producer.id) continue;
-        v.consumers.get(slot).close(); v.consumers.delete(slot);
-      }
-      if (!l.router.canConsume({ producerId: producer.id, rtpCapabilities })) continue;
-      const consumer = await v.transport.consume({ producerId: producer.id, rtpCapabilities, paused: true });
-      v.consumers.set(slot, consumer);
-      consumer.on("producerclose", () => { if (v.consumers.get(slot) === consumer) v.consumers.delete(slot); });
-      out.push({ id: consumer.id, producerId: producer.id, kind: producer.kind, slot, label: producer.appData?.label || "", rtpParameters: consumer.rtpParameters });
-    }
-    for (const slot of [...v.consumers.keys()]) if (!l.producers.has(slot)) { v.consumers.get(slot).close(); v.consumers.delete(slot); }
-    return incremental ? { added: out, slots: [...l.producers.keys()] } : out;
+  // Um de cada vez por espectador: dois pedidos em paralelo consumiam o mesmo produtor duas vezes (um ficava órfão).
+  async consume(c, args) {
+    const { v } = viewerOf(c, args.liveId); if (!v) throw new Error("Essa transmissão já acabou");
+    const run = () => consumeNow(c, args);
+    return (v.lock = (v.lock || Promise.resolve()).then(run, run));
   },
   async resume(c, { consumerId, liveId }) {
     const { v } = viewerOf(c, liveId); if (!v) return {};

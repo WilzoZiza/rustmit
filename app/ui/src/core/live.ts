@@ -5,15 +5,16 @@ import { conn } from "./conn";
 import { get, set, setLive, type Source } from "./store";
 import { S, saveSettings } from "./settings";
 import { playSound } from "./sounds";
-import { ensureAudio, refreshAudioApps, syncCaptures, stopAllCaptures, mixTrack } from "./audio";
+import { ensureAudio, refreshAudioApps, syncCaptures, stopAllCaptures, mixTrack, appOutputs, onAppOutputsChange } from "./audio";
 
 export const MAX_SOURCES = 4;
 
 type Extra = { slot: string; src: Source; track: MediaStreamTrack; producer?: any; codec?: string };
+type AppProd = { slot: string; track: MediaStreamTrack; producer: any };
 // Estado "de verdade" da transmissão (objetos que não vão para a tela)
 export let L: null | {
   src: Source; track: MediaStreamTrack; liveId: string | null; device?: any; transport?: any; vProducer?: any; aProducer?: any;
-  codec?: string; extras: Extra[]; appliedQ: any; lastOut?: any; timers?: any[]; statN?: number; infoKey?: string | null;
+  codec?: string; extras: Extra[]; appProds: Map<string, AppProd>; appliedQ: any; lastOut?: any; timers?: any[]; statN?: number; infoKey?: string | null;
 } = null;
 
 export async function captureVideo(src: Source) {
@@ -41,7 +42,7 @@ function pushSources() {
 export async function startLive(src: Source) {
   await ensureAudio();
   const track = await captureVideo(src);
-  L = { src, track, liveId: null, extras: [], appliedQ: { ...S().q } };
+  L = { src, track, liveId: null, extras: [], appProds: new Map(), appliedQ: { ...S().q } };
   set({ live: { liveId: null, sources: [], viewers: [], stats: "" } });
   pushSources();
   saveSettings({ lastSourceId: src.id });   // o atalho global reusa esta tela
@@ -69,7 +70,7 @@ export async function startLive(src: Source) {
 async function publish() {
   const q = S().q;
   const st = L!.track.getSettings();
-  const r = await conn.req("startLive", { title: L!.src.name, info: { width: st.width, height: st.height, fps: q.fps, codec: q.codec.split("/")[1] } });
+  const r = await conn.req("startLive", { title: L!.src.name, info: { width: st.width, height: st.height, fps: q.fps, codec: q.codec.split("/")[1], appAudio: canAppAudio() } });
   L!.liveId = r.liveId; setLive({ liveId: r.liveId });
   const device = new Device();
   await device.load({ routerRtpCapabilities: r.rtpCapabilities });
@@ -88,7 +89,49 @@ async function publish() {
     stopTracks: false,      // a faixa da mixagem é reaproveitada entre transmissões
   });
   for (const x of L!.extras) await produceExtra(x);
+  L!.appProds = new Map();
+  await syncAppProducers();
 }
+
+// ----- som de cada app numa faixa própria (servidor 1.3.12+: feature "appaudio"). A mixagem continua indo junto
+// para quem assiste com app antigo; o servidor manda para cada um só o que ele entende.
+const canAppAudio = () => !!conn.me?.features?.includes?.("appaudio");
+const audioEnc = () => ({
+  codecOptions: { opusStereo: true, opusDtx: false, opusFec: true, opusMaxAverageBitrate: S().q.ab * 1000 },
+  encodings: [{ maxBitrate: S().q.ab * 1000, priority: "high", networkPriority: "high" } as any],
+});
+let appSync: Promise<void> = Promise.resolve();
+export function syncAppProducers() {
+  appSync = appSync.then(doSyncApps, doSyncApps);   // um de cada vez (apps entrando e saindo juntos)
+  return appSync;
+}
+async function doSyncApps() {
+  const l = L;
+  if (!l?.transport || !canAppAudio()) return;
+  const outs = new Map(appOutputs().map(o => [o.exe, o]));
+  for (const [exe, p] of l.appProds) {
+    const o = outs.get(exe);
+    if (o && o.dest.stream.getAudioTracks()[0] === p.track && p.track.readyState === "live") continue;
+    l.appProds.delete(exe);
+    try { p.producer.close(); } catch {}
+    conn.req("closeProducer", { slot: p.slot }).catch(() => {});
+  }
+  for (const o of outs.values()) {
+    if (l.appProds.has(o.exe)) continue;
+    const used = new Set([...l.appProds.values()].map(p => p.slot));
+    const slot = Array.from({ length: 12 }, (_, i) => `a:${i}`).find(s => !used.has(s));
+    if (!slot) break;
+    const track = o.dest.stream.getAudioTracks()[0];
+    try {
+      const producer = await l.transport.produce({ track, ...audioEnc(), stopTracks: false,
+        appData: { slot, label: o.name, exe: o.exe, icon: o.icon && o.icon.length <= 16000 ? o.icon : null } });
+      if (L !== l || l.transport.closed) { try { producer.close(); } catch {} return; }
+      l.appProds.set(o.exe, { slot, track, producer });
+      log("áudio do app em faixa própria:", o.exe, slot);
+    } catch (e: any) { log("ERRO faixa do app", o.exe, e.message); }
+  }
+}
+onAppOutputsChange(() => { syncAppProducers(); });
 
 // Usa os codecs que ESTE PC consegue ENVIAR (sendRtpCapabilities). O antigo `rtpCapabilities` é o de receber: um PC
 // que decodifica H264 mas não codifica (ou só codifica o perfil básico) dava "no matching codec found" ao transmitir.
@@ -174,6 +217,7 @@ export async function restartLive() {
   try { L.transport?.close(); } catch {}
   L.vProducer = L.aProducer = null;
   for (const x of L.extras) x.producer = null;
+  L.appProds = new Map();
   await publish();
   toast("Transmissão retomada.", 3500, "success");
 }
@@ -249,7 +293,12 @@ export async function changeSource(src: Source) {
     } catch (e: any) { log("ERRO ajustar tela extra", e.message); }
   }
   if (L.aProducer && q.ab !== prev.ab) {
-    try { const p = L.aProducer.rtpSender.getParameters(); p.encodings[0].maxBitrate = q.ab * 1000; await L.aProducer.rtpSender.setParameters(p); changed.push(`áudio ${q.ab} kbps`); }
+    try {
+      for (const pr of [L.aProducer, ...[...L.appProds.values()].map(x => x.producer)]) {
+        const p = pr.rtpSender.getParameters(); p.encodings[0].maxBitrate = q.ab * 1000; await pr.rtpSender.setParameters(p);
+      }
+      changed.push(`áudio ${q.ab} kbps`);
+    }
     catch (e: any) { log("ERRO ajustar áudio", e.message); }
   }
   try { await refreshAudioApps(); await syncCaptures(); } catch (e: any) { log("ERRO áudio", e.message); }
@@ -300,6 +349,13 @@ async function liveStats() {
   setLive({ stats: text });
   L.statN = (L.statN || 0) + 1;
   if (get().appInfo.autotest || L.statN % 15 === 1) log("HOST", text.replace(/\n/g, " | "));
+  if (get().appInfo.autotest && L.statN % 10 === 5) {
+    const sent: string[] = [];
+    for (const [exe, p] of L.appProds) {
+      (await p.producer.getStats()).forEach((r: any) => { if (r.type === "outbound-rtp") sent.push(`${exe} ${Math.round((r.bytesSent || 0) / 1024)} KB`); });
+    }
+    log("HOST faixas dos apps:", sent.join(" | ") || "nenhuma");
+  }
   const key = `${st.width}x${st.height}`;
   if (key !== L.infoKey) { L.infoKey = key; conn.req("updateLive", { info: { width: st.width, height: st.height, fps: S().q.fps, codec: L.codec } }).catch(() => {}); }
 }

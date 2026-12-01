@@ -11,6 +11,21 @@ let audioDest: MediaStreamAudioDestinationNode | null = null;
 let portReady = false;
 const caps = new Map<string, { exe: string; node: AudioWorkletNode; gain: GainNode; analyser: AnalyserNode }>();
 
+// Além da mixagem, o som de cada app sai numa faixa própria (uma por exe, juntando os processos dele): quem assiste
+// ajusta o volume de cada app. O volume que você põe no mixer (gain) vale para a mixagem e para a faixa do app.
+export type AppOut = { exe: string; name: string; icon: string | null; dest: MediaStreamAudioDestinationNode };
+const appOuts = new Map<string, AppOut>();
+export const appOutputs = () => [...appOuts.values()];
+let outsChanged: (() => void) | null = null;
+/** Avisado sempre que um app com som entra ou sai (a transmissão cria/fecha a faixa dele) */
+export function onAppOutputsChange(fn: () => void) { outsChanged = fn; }
+function pruneOuts() {
+  const used = new Set([...caps.values()].map(c => c.exe));
+  let changed = false;
+  for (const exe of [...appOuts.keys()]) if (!used.has(exe)) { appOuts.delete(exe); changed = true; }
+  return changed;
+}
+
 export async function ensureAudio() {
   if (audioCtx) { audioCtx.resume(); return; }
   audioCtx = new AudioContext({ sampleRate: 48000, latencyHint: "interactive" });
@@ -21,7 +36,12 @@ export async function ensureAudio() {
     await T.openAudioPort((key: string, pcm: ArrayBuffer) => { const c = caps.get(key); if (c) c.node.port.postMessage(pcm, [pcm]); });
     portReady = true;
   }
-  T.onAudioEnded(({ key }: any) => { const c = caps.get(key); if (c) { c.node.disconnect(); caps.delete(key); } });
+  T.onAudioEnded(({ key }: any) => {
+    const c = caps.get(key); if (!c) return;
+    c.node.disconnect(); caps.delete(key);
+    // o app costuma voltar logo com outro processo (navegador): espera antes de fechar a faixa dele
+    setTimeout(() => { if (pruneOuts()) outsChanged?.(); }, 5000);
+  });
   audioCtx.resume();
 }
 
@@ -65,18 +85,26 @@ export async function syncCaptures() {
   await ensureAudio();
   const want = new Map<string, { a: any; pid: number }>();
   if (get().audioEnabled) for (const a of get().audioApps) if (appChecked(a)) for (const pid of a.pids) want.set(`${a.exe}:${pid}`, { a, pid });
+  let changed = false;
   for (const [key, c] of caps) if (!want.has(key)) { T.stopAudio(key); c.node.disconnect(); caps.delete(key); }
   for (const [key, { a, pid }] of want) {
     if (caps.has(key)) continue;
     const node = new AudioWorkletNode(audioCtx!, "pcm-player", { numberOfInputs: 0, outputChannelCount: [2] });
     const gain = audioCtx!.createGain(); gain.gain.value = S().appVolume[a.exe] ?? 1;
     const analyser = audioCtx!.createAnalyser(); analyser.fftSize = 1024;
-    node.connect(gain); gain.connect(analyser); gain.connect(audioDest!);
+    let out = appOuts.get(a.exe);
+    if (!out) {
+      const dest = audioCtx!.createMediaStreamDestination(); dest.channelCount = 2;
+      out = { exe: a.exe, name: a.name || a.exe.replace(/\.exe$/i, ""), icon: a.icon || null, dest };
+      appOuts.set(a.exe, out); changed = true;
+    }
+    node.connect(gain); gain.connect(analyser); gain.connect(audioDest!); gain.connect(out.dest);
     caps.set(key, { exe: a.exe, node, gain, analyser });
     await T.startAudio(key, pid, "include");
   }
+  if (pruneOuts() || changed) outsChanged?.();
 }
-export function stopAllCaptures() { T.stopAllAudio(); for (const c of caps.values()) c.node.disconnect(); caps.clear(); }
+export function stopAllCaptures() { T.stopAllAudio(); for (const c of caps.values()) c.node.disconnect(); caps.clear(); appOuts.clear(); }
 
 export async function setAppChecked(exe: string, on: boolean) {
   await saveSettings({ audioApps: { ...S().audioApps, [exe]: on } });

@@ -13,7 +13,9 @@ export type HostInfo = { running: boolean; publicIp?: string | null; lanIp?: str
 export type Tile = { key: string; liveId: string; slot: string; label: string; on: boolean; stream: MediaStream; trackId: string; consumerId: string };
 export type Overlay = { text: string; spinner?: boolean; back?: boolean };
 // Uma transmissão assistida (pessoa): telas, som, volume próprio e a sala
-export type WatchLive = { liveId: string; nick: string; title: string; tiles: Tile[]; audio: MediaStream | null; overlay: Overlay | null; room: Room | null; vol: number; muted: boolean };
+export type WatchLive = { liveId: string; nick: string; title: string; tiles: Tile[]; audio: MediaStream | null; apps: AppAudio[]; overlay: Overlay | null; room: Room | null; vol: number; muted: boolean };
+// Som de um app de quem transmite (faixa própria, servidor/app 1.3.12+): volume só de quem assiste, salvo pelo apelido + exe
+export type AppAudio = { slot: string; exe: string; name: string; icon: string | null; stream: MediaStream; vol: number; muted: boolean };
 export type HostSource = { slot: string; id: string; name: string; stream: MediaStream; main: boolean };
 export type Room = { owner: { nick: string }; viewers: { id: string; nick: string }[] };
 // Salas (servidores) em que você já entrou e o que a espiada de cada uma achou

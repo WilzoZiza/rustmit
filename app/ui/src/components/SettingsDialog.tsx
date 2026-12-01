@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Keyboard, Palette, ArrowCircleUp, AppWindow, PencilSimple, Eraser, CircleNotch, CheckCircle, UserCircle, Cursor, ImageSquare, Trash, SpeakerHigh, Play, FolderOpen, GithubLogo, DownloadSimple, Export } from "@phosphor-icons/react";
+import { Keyboard, Palette, ArrowCircleUp, AppWindow, PencilSimple, Eraser, CircleNotch, CheckCircle, UserCircle, Cursor, ImageSquare, Trash, SpeakerHigh, Play, FolderOpen, GithubLogo, DownloadSimple, Export, CloudArrowDown } from "@phosphor-icons/react";
 import { useApp, set } from "@/core/store";
 import { saveSettings, S, editTheme, selectTheme } from "@/core/settings";
 import { applyShortcutSetting, checkUpdate, installUpdate, downloadUpdate } from "@/core/session";
@@ -91,12 +91,13 @@ function SoundSection() {
   const s = useApp(st => st.settings);
   const on = s.sounds !== false, vol = soundVolume();
   const [msg, setMsg] = React.useState<{ t: string; err?: boolean } | null>(null);
+  const [packBusy, setPackBusy] = React.useState(false);
   return (
     <Section icon={SpeakerHigh} title="Sons de aviso">
       <Row label={"Tocar um som quando alguém começar a transmitir, quando você entrar ou sair do ar e quando “Procurar agora” achar versão nova"}><Switch checked={on} onCheckedChange={v => saveSettings({ sounds: v })} /></Row>
       <Row label="Também quando alguém entrar ou sair da sala"><Switch disabled={!on} checked={s.soundsPresence !== false} onCheckedChange={v => saveSettings({ soundsPresence: v })} /></Row>
       <Row label={`Volume: ${Math.round(vol * 100)}%`}>
-        <Slider className="w-[180px]" disabled={!on} min={0} max={1} step={0.05} value={[vol]} onValueChange={v => saveSettings({ soundVol: v[0] })} />
+        <Slider className="w-[180px]" disabled={!on} min={0} max={1} step={0.01} value={[vol]} onValueChange={v => saveSettings({ soundVol: v[0] })} />
       </Row>
       <div className="flex flex-wrap gap-1.5">
         {SOUNDS.map(x => <Button key={x.id} size="sm" variant="ghost" className="chamfer-sm h-7 px-2 text-xs" onClick={() => playSound(x.id, true)}><Play weight="fill" /> {x.label}</Button>)}
@@ -113,6 +114,14 @@ function SoundSection() {
           setMsg(r?.ok ? { t: `${r.count === 1 ? "1 som exportado" : `${r.count} sons exportados`} em ${r.file}` } : { err: true, t: r?.error || "Não consegui exportar" });
         }}><Export /> Exportar .zip</Button>
       </div>
+      <Row label="Pacote de sons opcional (do criador do app), baixado do GitHub. Troca os sons atuais pelos do pacote.">
+        <Button size="sm" variant="secondary" className="chamfer-sm" data-slot="sounds-pack" disabled={packBusy} onClick={async () => {
+          setPackBusy(true); setMsg({ t: "Baixando o pacote de sons…" });
+          const r = await T.soundsPack().catch((e: any) => ({ ok: false, error: e.message }));
+          setPackBusy(false);
+          setMsg(r?.ok ? { t: `Pacote instalado: ${r.count === 1 ? "1 som trocado" : `${r.count} sons trocados`}. Para voltar aos sons padrão, apague os arquivos na pasta de sons.` } : { err: true, t: r?.error || "Não consegui baixar o pacote" });
+        }}>{packBusy ? <CircleNotch className="animate-spin" /> : <CloudArrowDown />} Baixar pacote</Button>
+      </Row>
       {msg && <p className={cn("text-xs break-all", msg.err ? "text-destructive" : "text-muted-foreground")}>{msg.t}</p>}
     </Section>
   );

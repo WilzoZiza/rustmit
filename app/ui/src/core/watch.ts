@@ -3,13 +3,13 @@
 import { Device } from "mediasoup-client";
 import { log, fmtBits, toast } from "./util";
 import { conn } from "./conn";
-import { get, set, setWatch, setWL, allTiles, type LiveItem, type Tile, type WatchLive } from "./store";
+import { get, set, setWatch, setWL, allTiles, type LiveItem, type Tile, type WatchLive, type AppAudio } from "./store";
 import { S, saveSettings } from "./settings";
 
 export const MAX_WATCH = 4;
 
 // Objetos de verdade (consumidores mediasoup) por transmissão — a tela só recebe streams
-type W1 = { liveId: string; nick: string; device?: any; transport?: any; consumers: Map<string, any>; audio?: any; last: Record<string, any> };
+type W1 = { liveId: string; nick: string; device?: any; transport?: any; consumers: Map<string, any>; audio?: any; last: Record<string, any>; busy?: Promise<void>; again?: boolean };
 const W = new Map<string, W1>();
 let statsTimer: any = null;
 const pending = new Map<string, any>();   // apelido → espera a pessoa voltar (a conexão dela caiu)
@@ -26,7 +26,7 @@ export async function watchLive(l: LiveItem, add = false) {
   if (add && get().watch!.lives.filter(x => x.nick !== l.nick).length >= MAX_WATCH) return toast(`Dá para assistir até ${MAX_WATCH} transmissões ao mesmo tempo.`);
   if (!add) leaveWatch(true);
   pending.delete(l.nick);
-  const e: WatchLive = { liveId: l.id, nick: l.nick, title: l.title || "", tiles: [], audio: null, room: { owner: { nick: l.nick }, viewers: [] },
+  const e: WatchLive = { liveId: l.id, nick: l.nick, title: l.title || "", tiles: [], audio: null, apps: [], room: { owner: { nick: l.nick }, viewers: [] },
     overlay: { text: `Conectando à transmissão de ${l.nick}…`, spinner: true }, vol: S().personVol?.[l.nick] ?? 1, muted: false };
   // a mesma pessoa voltando (a conexão dela caiu) substitui o quadro antigo
   if (add) for (const x of get().watch!.lives) if (x.nick === l.nick && x.liveId !== l.id) drop(x.liveId, true);
@@ -55,15 +55,27 @@ export async function watchLive(l: LiveItem, add = false) {
       if (s === "failed") setWL(l.id, { overlay: { text: "Não foi possível receber o vídeo (rede bloqueando UDP/TCP para o servidor).", back: true } });
     });
     w.device = device; w.transport = transport;
-    await consumeAll(w);
+    await consumeQueued(w);
     if (!statsTimer) statsTimer = setInterval(watchStats, 1000);
   } catch (e: any) {
     setWL(l.id, { overlay: { text: "Erro: " + e.message, back: true } });
   }
 }
 
+// Um "consume" de cada vez por transmissão: várias faixas novas juntas (o som de cada app chega em rajada) abriam
+// pedidos em paralelo; o mesmo produtor era consumido duas vezes e o último a terminar apagava as telas do outro.
+// Pedidos que chegam durante um em andamento viram um só, feito logo depois.
+function consumeQueued(w: W1): Promise<void> {
+  if (w.busy) { w.again = true; return w.busy; }
+  w.busy = (async () => {
+    try { do { w.again = false; await consumeAll(w); } while (w.again && W.get(w.liveId) === w); }
+    finally { w.busy = undefined; }
+  })();
+  return w.busy;
+}
 async function consumeAll(w: W1) {
-  const r = await conn.req("consume", { rtpCapabilities: w.device.rtpCapabilities, incremental: true, liveId: w.liveId });
+  // appAudio: o som de cada app vem separado (servidor 1.3.12+, se quem transmite manda separado); senão vem tudo junto
+  const r = await conn.req("consume", { rtpCapabilities: w.device.rtpCapabilities, incremental: true, liveId: w.liveId, appAudio: true });
   if (W.get(w.liveId) !== w) return;
   const oldServer = Array.isArray(r);              // servidor de versão antiga recria tudo
   const list = oldServer ? r : r.added;
@@ -71,9 +83,20 @@ async function consumeAll(w: W1) {
   if (oldServer) { for (const c of w.consumers.values()) try { c.close(); } catch {} w.consumers.clear(); }
   let n = tiles.length;
   let audio = entry(w.liveId)?.audio || null;
+  let apps: AppAudio[] = oldServer ? [] : [...(entry(w.liveId)?.apps || [])];
   for (const p of list) {
     const c = await w.transport.consume({ id: p.id, producerId: p.producerId, kind: p.kind, rtpParameters: p.rtpParameters });
-    if (p.kind === "audio") {
+    if (p.kind === "audio" && /^a:/.test(p.slot || "")) {
+      const old = w.consumers.get(p.slot); if (old) try { old.close(); } catch {}
+      w.consumers.set(p.slot, c);
+      const prev = apps.find(a => a.slot === p.slot);
+      const exe = p.exe || p.label || p.slot;
+      const same = prev && prev.exe === exe;
+      const app: AppAudio = { slot: p.slot, exe, name: p.label || exe.replace(/\.exe$/i, ""), icon: p.icon || null, stream: new MediaStream([c.track]),
+        vol: same ? prev.vol : S().watchAppVol?.[w.nick]?.[exe] ?? 1, muted: same ? prev.muted : false };
+      apps = prev ? apps.map(a => (a.slot === p.slot ? app : a)) : [...apps, app];
+      log("som do app", w.nick + ":", exe, p.slot);
+    } else if (p.kind === "audio") {
       try { w.audio?.close(); } catch {}
       w.audio = c; audio = new MediaStream([c.track]);
     } else {
@@ -88,18 +111,21 @@ async function consumeAll(w: W1) {
     await conn.req("resume", { consumerId: c.id, liveId: w.liveId });
   }
   if (!oldServer) {
-    for (const t of tiles) if (!r.slots.includes(t.slot)) { try { w.consumers.get(t.slot)?.close(); } catch {} w.consumers.delete(t.slot); }
+    for (const t of [...tiles, ...apps]) if (!r.slots.includes(t.slot)) { try { w.consumers.get(t.slot)?.close(); } catch {} w.consumers.delete(t.slot); }
     tiles = tiles.filter(t => r.slots.includes(t.slot));
+    apps = apps.filter(a => r.slots.includes(a.slot));
+    if (!r.slots.includes("audio") && w.audio) { try { w.audio.close(); } catch {} w.audio = null; audio = null; }
   }
   tiles.sort((a, b) => a.slot.localeCompare(b.slot));
-  setWL(w.liveId, { tiles, audio, overlay: tiles.length ? null : { text: `Aguardando o vídeo de ${w.nick}…`, spinner: true } });
+  apps.sort((a, b) => +a.slot.slice(2) - +b.slot.slice(2));
+  setWL(w.liveId, { tiles, audio, apps, overlay: tiles.length ? null : { text: `Aguardando o vídeo de ${w.nick}…`, spinner: true } });
 }
-conn.on("newProducer", ({ liveId }: any) => { const w = W.get(liveId); if (w?.transport) consumeAll(w).catch(e => console.warn(e)); });
+conn.on("newProducer", ({ liveId }: any) => { const w = W.get(liveId); if (w?.transport) consumeQueued(w).catch(e => console.warn(e)); });
 conn.on("producerClosed", ({ liveId, slot }: any) => {
   const w = W.get(liveId); if (!w) return;
   try { w.consumers.get(slot)?.close(); } catch {} w.consumers.delete(slot);
   const e = entry(liveId); if (!e) return;
-  setWL(liveId, { tiles: e.tiles.filter(t => t.slot !== slot) });
+  setWL(liveId, { tiles: e.tiles.filter(t => t.slot !== slot), apps: e.apps.filter(a => a.slot !== slot) });
   const key = `${liveId}:${slot}`;
   if (get().watch?.solo === key) setWatch({ solo: null });
 });
@@ -108,7 +134,7 @@ conn.on("liveEnded", ({ liveId, reason }: any) => {
   const w = W.get(liveId); if (!w) return;
   const nick = w.nick;
   drop(liveId, false);
-  setWL(liveId, { tiles: [], audio: null });
+  setWL(liveId, { tiles: [], audio: null, apps: [] });
   if (reason === "caiu" || reason === "reiniciou") { setWL(liveId, { overlay: { text: `A conexão de ${nick} caiu. Esperando voltar…`, spinner: true } }); waitForNick(nick); }
   else if ((get().watch?.lives.length || 0) > 1) { removeEntry(liveId); toast(`${nick} encerrou a transmissão.`); }
   else setWL(liveId, { overlay: { text: `${nick} encerrou a transmissão.`, back: true } });
@@ -144,6 +170,36 @@ export function setPersonVolume(liveId: string, vol: number, persist = false) {
   if (persist) saveSettings({ personVol: { ...(S().personVol || {}), [e.nick]: vol } });
 }
 export function togglePersonMute(liveId: string) { const e = entry(liveId); if (e) setWL(liveId, { muted: !e.muted }); }
+
+// Volume de cada app de quem transmite (só para você; multiplica o da pessoa e o geral); salvo por apelido + exe
+export function setAppVolume(liveId: string, slot: string, vol: number, persist = false) {
+  const e = entry(liveId); if (!e) return;
+  const a = e.apps.find(x => x.slot === slot); if (!a) return;
+  setWL(liveId, { apps: e.apps.map(x => (x.slot === slot ? { ...x, vol, muted: vol === 0 ? x.muted : false } : x)) });
+  if (persist) {
+    const all = S().watchAppVol || {};
+    saveSettings({ watchAppVol: { ...all, [e.nick]: { ...(all[e.nick] || {}), [a.exe]: vol } } });
+    if (get().appInfo.autotest) log("MIXER-VIEW", e.nick, a.exe, Math.round(vol * 100) + "%");
+  }
+}
+// Testes: quanto chegou de cada faixa de áudio (app ou a mixagem) e o nível do som
+export async function audioStats() {
+  const out: string[] = [];
+  for (const w of W.values()) {
+    if (!w.transport) continue;
+    const e = entry(w.liveId), st = await w.transport.getStats();
+    st.forEach((r: any) => {
+      if (r.type !== "inbound-rtp" || r.kind !== "audio") return;
+      const a = e?.apps.find(x => x.stream.getAudioTracks()[0]?.id === r.trackIdentifier);
+      out.push(`${w.nick}:${a ? a.exe : "mixagem"} ${Math.round((r.bytesReceived || 0) / 1024)} KB nível ${(r.audioLevel ?? 0).toFixed(3)}`);
+    });
+  }
+  return out;
+}
+export function toggleAppMute(liveId: string, slot: string) {
+  const e = entry(liveId); if (!e) return;
+  setWL(liveId, { apps: e.apps.map(x => (x.slot === slot ? { ...x, muted: !x.muted } : x)) });
+}
 
 // Fecha os objetos de uma transmissão (tell = avisar o servidor)
 function drop(liveId: string, tell: boolean) {
