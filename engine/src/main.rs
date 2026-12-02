@@ -4,14 +4,20 @@
 //   AudioHelper watch [--self <pid>]                 igual ao list, aberto; uma linha JSON quando a lista muda
 //   AudioHelper capture <pid> [include|exclude]      PCM float32 estéreo 48 kHz do processo (sem silêncio)
 //   AudioHelper cursor [--restore]                   seta transparente quando um jogo esconde o cursor
+//   AudioHelper video --rect x,y,w,h ...             tela pela placa de vídeo direto para o servidor (ver video.rs)
 //
 // O executável continua se chamando AudioHelper.exe para o app antigo/novo não perceber a troca.
 #![allow(clippy::missing_safety_doc)]
 
 mod capture;
+mod convert;
 mod cursor;
+mod dup;
+mod encoder;
 mod lister;
+mod rtp;
 mod util;
+mod video;
 
 use std::process::ExitCode;
 
@@ -26,8 +32,9 @@ fn main() -> ExitCode {
             Err(_) => Err(format!("pid inválido: {pid}")),
         },
         (Some("cursor"), r) => cursor::run(r == Some("--restore")),
+        (Some("video"), _) => video::run(&args),
         _ => {
-            eprintln!("uso: AudioHelper list | watch | capture <pid> [include|exclude] | cursor [--restore]");
+            eprintln!("uso: AudioHelper list | watch | capture <pid> [include|exclude] | cursor [--restore] | video ...");
             return ExitCode::from(2);
         }
     };

@@ -226,7 +226,7 @@ const methods = {
     log(`entrou: ${nick} (v${version || "?"})`);
     dropDuplicates(c);
     setTimeout(pushPresence, 0);
-    return { id: c.id, owner: c.owner, lives: livesList(), users: usersList(), rtpCapabilities: null, features: ["multiwatch", "avatar", "peek", "kick", "appaudio"] };
+    return { id: c.id, owner: c.owner, lives: livesList(), users: usersList(), rtpCapabilities: null, features: ["multiwatch", "avatar", "peek", "kick", "appaudio", "plain"] };
   },
   // Espiar a sala sem entrar (seletor de salas do app): quem está online e quem está ao vivo. Pede a senha
   // (a mesma prova do login), não aparece para ninguém e a conexão é fechada pelo app logo depois.
@@ -298,6 +298,48 @@ const methods = {
     for (const v of l.viewers.values()) notify(v.client.ws, "newProducer", { liveId: l.id, kind, slot });
     pushPresence();
     return { id: producer.id };
+  },
+  // Motor nativo (app 1.5+): a tela vem do AudioHelper em RTP puro (sem WebRTC) para um PlainTransport. Quem assiste
+  // não muda nada: recebe pelo WebRTC como sempre. comedia: o servidor aprende o endereço pelo primeiro pacote.
+  // Quem está no próprio PC (hospedando) manda para 127.0.0.1; de fora, para o IP anunciado (porta aleatória).
+  async plainProduce(c, { slot, label, ssrc, payloadType, profileLevelId }) {
+    const l = lives.get(c.liveId); if (!l) throw new Error("Você não está ao vivo");
+    slot = String(slot || "v0").slice(0, 8);
+    if (!isVideoSlot(slot)) throw new Error("Espaço de vídeo inválido");
+    const videos = [...l.producers.keys()].filter(isVideoSlot);
+    if (!l.producers.has(slot) && videos.length >= 4) throw new Error("Máximo de 4 telas por transmissão");
+    const local = isLoopback(c.ip);
+    const t = await l.router.createPlainTransport({
+      listenInfo: local ? { protocol: "udp", ip: "127.0.0.1" } : { protocol: "udp", ip: "0.0.0.0", announcedAddress: cfg.publicIp || firstLocalIp() },
+      rtcpMux: true, comedia: true,
+    });
+    c.transports.set(t.id, t);
+    t.on("routerclose", () => c.transports.delete(t.id));
+    let producer;
+    try {
+      producer = await t.produce({ kind: "video", appData: { slot, label: String(label || "").slice(0, 60), native: true },
+        rtpParameters: {
+          codecs: [{ mimeType: "video/H264", payloadType: +payloadType || 102, clockRate: 90000,
+            parameters: { "packetization-mode": 1, "profile-level-id": /^[0-9a-f]{6}$/i.test(profileLevelId) ? profileLevelId : "42e034", "level-asymmetry-allowed": 1 },
+            rtcpFeedback: [{ type: "nack" }, { type: "nack", parameter: "pli" }, { type: "ccm", parameter: "fir" }] }],
+          encodings: [{ ssrc: (+ssrc >>> 0) || 1 }],
+        } });
+    } catch (e) { t.close(); c.transports.delete(t.id); throw e; }
+    producer.observer.on("close", () => { t.close(); c.transports.delete(t.id); });
+    const old = l.producers.get(slot); if (old) old.close();
+    l.producers.set(slot, producer);
+    l.info.sources = [...l.producers.keys()].filter(isVideoSlot).length;
+    for (const v of l.viewers.values()) notify(v.client.ws, "newProducer", { liveId: l.id, kind: "video", slot });
+    pushPresence();
+    log(`tela nativa ${slot} de ${c.nick}: udp ${t.tuple.localAddress}:${t.tuple.localPort}`);
+    return { id: producer.id, ip: local ? "127.0.0.1" : (cfg.publicIp || firstLocalIp()), port: t.tuple.localPort };
+  },
+  // Números do produtor nativo (o app mostra "chegando ao servidor" como no WebRTC)
+  async plainStats(c, { slot }) {
+    const l = lives.get(c.liveId); const p = l && l.producers.get(slot);
+    if (!p || !p.appData?.native) return null;
+    const s = (await p.getStats())[0] || {};
+    return { bitrate: s.bitrate || 0, packetsLost: s.packetsLost || 0, packetCount: s.packetCount || 0, fractionLost: s.fractionLost || 0, nackCount: s.nackCount || 0, pliCount: s.pliCount || 0 };
   },
   async closeProducer(c, { slot }) {
     const l = lives.get(c.liveId); if (!l) return {};
