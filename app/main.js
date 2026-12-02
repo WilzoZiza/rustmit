@@ -26,7 +26,8 @@ app.commandLine.appendSwitch("enable-features", ["WebRtcAllowH264HardwareEncodin
 // Captura de TELA pelo DXGI em vez do Windows Graphics Capture: o WGC trava em ~60 fps (e cai mais com jogo
 // pesando na GPU); o DXGI chega a ~110 fps nos testes. Janelas continuam no WGC (o DXGI não captura janelas).
 app.commandLine.appendSwitch("disable-features", ["AllowWgcScreenCapturer", process.env.TRANSMITADA_DISABLE_FEATURES].filter(Boolean).join(","));
-app.commandLine.appendSwitch("force-fieldtrials", "WebRTC-Video-MinVideoBitrate/Enabled-bps:1000000/");
+// TRANSMITADA_FIELDTRIALS acrescenta trials de teste (ex.: "WebRTC-ForceSimulatedOveruseIntervalMs/1-3000-50/" simula PC apertado)
+app.commandLine.appendSwitch("force-fieldtrials", "WebRTC-Video-MinVideoBitrate/Enabled-bps:1000000/" + (process.env.TRANSMITADA_FIELDTRIALS || ""));
 app.commandLine.appendSwitch("disable-renderer-backgrounding");
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
 app.commandLine.appendSwitch("disable-background-timer-throttling");

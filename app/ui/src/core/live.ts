@@ -154,6 +154,15 @@ function encodings() {
   return [{ maxBitrate: q.br * 1e6, maxFramerate: q.fps, priority: "high", networkPriority: "high" } as any];
 }
 
+// PC apertado (jogo pesado): o WebRTC precisa aliviar o codificador. Com "balanced" (o que valia para "Fluidez") ele
+// cortava a RESOLUÇÃO (1080p → 720p → 540p) mesmo com 100 fps sobrando. Pedido do usuário: manter a resolução e
+// perder um pouco de fps, nos dois modos e em todas as telas.
+const DEGRADATION = "maintain-resolution";
+async function keepResolution(sender: any, p = sender.getParameters()) {
+  p.degradationPreference = DEGRADATION;
+  await sender.setParameters(p);
+}
+
 async function produceVideo() {
   const q = S().q;
   if (L!.vProducer) { L!.vProducer.close(); L!.vProducer = null; }
@@ -166,10 +175,9 @@ async function produceVideo() {
   });
   L!.codec = codec.mimeType.split("/")[1];
   try {
-    const p = L!.vProducer.rtpSender.getParameters();
-    p.degradationPreference = q.hint === "detail" ? "maintain-resolution" : "balanced";
-    await L!.vProducer.rtpSender.setParameters(p);
-  } catch (e) { console.warn(e); }
+    await keepResolution(L!.vProducer.rtpSender);
+    log("degradação:", L!.vProducer.rtpSender.getParameters().degradationPreference);
+  } catch (e: any) { log("ERRO degradação", e.message); }
   pushSources();
 }
 
@@ -182,6 +190,7 @@ async function produceExtra(x: Extra) {
     stopTracks: false, codecOptions: { videoGoogleStartBitrate: Math.round(Math.min(q.br * 600, 12000)) },
   });
   x.codec = codec.mimeType.split("/")[1];
+  try { await keepResolution(x.producer.rtpSender); } catch (e: any) { log("ERRO degradação", x.slot, e.message); }
 }
 
 // ----- várias telas
@@ -280,8 +289,7 @@ export async function changeSource(src: Source) {
     try {
       const p = L.vProducer.rtpSender.getParameters();
       p.encodings[0].maxBitrate = q.br * 1e6; p.encodings[0].maxFramerate = q.fps;
-      p.degradationPreference = q.hint === "detail" ? "maintain-resolution" : "balanced";
-      await L.vProducer.rtpSender.setParameters(p);
+      await keepResolution(L.vProducer.rtpSender, p);
       if (q.br !== prev.br) changed.push(`${q.br} Mbps`);
       if (q.hint !== prev.hint) changed.push(q.hint === "detail" ? "nitidez" : "fluidez");
     } catch (e: any) { log("ERRO ajustar vídeo", e.message); }
@@ -289,7 +297,7 @@ export async function changeSource(src: Source) {
   for (const x of L.extras) {
     try {
       if (x.codec !== L.codec) await produceExtra(x);
-      else { const p = x.producer.rtpSender.getParameters(); p.encodings[0].maxBitrate = q.br * 1e6; p.encodings[0].maxFramerate = q.fps; await x.producer.rtpSender.setParameters(p); }
+      else { const p = x.producer.rtpSender.getParameters(); p.encodings[0].maxBitrate = q.br * 1e6; p.encodings[0].maxFramerate = q.fps; await keepResolution(x.producer.rtpSender, p); }
     } catch (e: any) { log("ERRO ajustar tela extra", e.message); }
   }
   if (L.aProducer && q.ab !== prev.ab) {

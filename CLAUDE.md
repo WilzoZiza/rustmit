@@ -216,6 +216,11 @@ tela inicial; "Baixar pacote" de `TRANSMITADA_SOUNDS_PACK_URL`; log `PACOTE`), `
   O autotest loga `buracos no som (10 s)` junto com as faixas dos apps (1 no começo da captura é normal; com som
   contínuo deve dar 0). Medido (Ryzen 5 5600GT + RX 7600, 1080p60 H264 AMF): o resto do custo de quem transmite é o
   caminho de vídeo do Chromium (captura DXGI → CPU → codificador; ~1 núcleo no processo da GPU + ~0,6 no renderer).
+- PC apertado (1.4.1+): `degradationPreference = "maintain-resolution"` em todas as telas e nos dois modos
+  (`keepResolution` no `live.ts`). Com "balanced" (o antigo "Fluidez") o WebRTC cortava a resolução para 720p/540p
+  ("Limitado por: CPU/placa de vídeo") mesmo com 100 fps; pedido do usuário: manter 1080p e perder fps. O `contentHint`
+  da faixa continua seguindo o "Priorizar". Teste: `TRANSMITADA_FIELDTRIALS=WebRTC-ForceSimulatedOveruseIntervalMs/1-3000-50/`
+  simula a sobrecarga (aperta sem parar: o fps cai até ~12, a resolução tem que ficar); log `degradação:`.
 - Nome (1.4.0+): o app aparece como **Transmit** (`NAME` no `main.js`, `productName`), mas por dentro continua
   **Transmitada** (`ID`): pasta de dados `%APPDATA%\Transmitada` (definida à mão: com o `productName` novo o Electron
   usaria `%APPDATA%\Transmit` e todo mundo perderia login/configurações), `executableName` = `Transmitada.exe`, entrada
