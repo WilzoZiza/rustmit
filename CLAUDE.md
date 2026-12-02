@@ -1,4 +1,4 @@
-# Transmitada
+# Transmit (até a 1.3: Transmitada)
 
 App desktop (Windows) para transmitir a tela para um grupo de amigos: até 4 telas/janelas, áudio por aplicativo,
 resolução nativa até ~120 fps, servidor próprio (SFU) e atualização automática. Tudo em português do Brasil
@@ -76,10 +76,10 @@ tela inicial; "Baixar pacote" de `TRANSMITADA_SOUNDS_PACK_URL`; log `PACOTE`), `
 ## Publicar (só com ok do usuário)
 1. Subir a versão em `app/package.json`, commit, conferir dados pessoais, `git push`.
 2. Build do instalador (acima), testar o `win-unpacked` empacotado.
-3. Release em **WilzoZiza/transmitada** com 4 arquivos: `Transmitada-Setup-X.exe`, `.blockmap`, `latest.yml`
-   e uma cópia `Transmitada-Setup.exe` (link fixo `releases/latest/download/Transmitada-Setup.exe`).
+3. Release em **WilzoZiza/transmitada** com 5 arquivos: `Transmitada-Setup-X.exe`, `.blockmap`, `latest.yml`
+   e duas cópias `Transmit-Setup.exe` (link fixo do README) e `Transmitada-Setup.exe` (link antigo).
    O atualizador depende do `latest.yml` + `blockmap`. Notas de versão em português.
-4. Acompanhar o log do usuário até aparecer `Transmitada X iniciado`.
+4. Acompanhar o log do usuário até aparecer `Transmit X iniciado`.
 
 ## Armadilhas já resolvidas (não desfazer)
 - Captura de tela: `disable-features=AllowWgcScreenCapturer` (DXGI). Com o WGC a captura trava em ~60 fps.
@@ -208,3 +208,10 @@ tela inicial; "Baixar pacote" de `TRANSMITADA_SOUNDS_PACK_URL`; log `PACOTE`), `
   pessoa × app, salvo em `settings.watchAppVol[apelido][exe]`. Apps desmarcados por quem transmite não viram faixa.
   `consume` é um de cada vez (fila no app `consumeQueued` e no servidor `v.lock`): faixas chegando em rajada consumiam o
   mesmo produtor duas vezes e o último "consume" apagava as telas. Captura de app que termina só fecha a faixa depois de 5 s.
+- Nome (1.4.0+): o app aparece como **Transmit** (`NAME` no `main.js`, `productName`), mas por dentro continua
+  **Transmitada** (`ID`): pasta de dados `%APPDATA%\Transmitada` (definida à mão: com o `productName` novo o Electron
+  usaria `%APPDATA%\Transmit` e todo mundo perderia login/configurações), `executableName` = `Transmitada.exe`, entrada
+  `Run`, regras do firewall, descrição no UPnP, `appId`, nome do pacote (`transmitada`, cache do atualizador) e o
+  `artifactName` `Transmitada-Setup-X.exe` (o relançador da 1.3 espera o processo `Transmitada-Setup*` terminar antes de
+  reabrir o app). Repositório continua `WilzoZiza/transmitada`. Códigos de tema saem `TRANSMIT-TEMA:` e os antigos
+  `TRANSMITADA-TEMA:` ainda entram. Não renomear nada disso sem pensar na atualização de quem está na versão antiga.

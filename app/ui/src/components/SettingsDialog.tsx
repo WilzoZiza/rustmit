@@ -277,7 +277,7 @@ function UpdateSection() {
           : <Button size="sm" variant="secondary" disabled={u.state === "checking" || u.state === "downloading" || u.state === "installing"} onClick={checkUpdate}>Procurar agora</Button>}
       </div>
       <div className="flex items-center gap-3">
-        <p className="flex-1 text-xs text-muted-foreground">Página do Transmitada no GitHub: o instalador mais novo, todas as versões e as novidades. Se a atualização der problema, baixe por lá.</p>
+        <p className="flex-1 text-xs text-muted-foreground">Página do Transmit no GitHub: o instalador mais novo, todas as versões e as novidades. Se a atualização der problema, baixe por lá.</p>
         <Button size="sm" variant="secondary" className="chamfer-sm" onClick={() => window.open(REPO_URL)}><GithubLogo /> Abrir no GitHub</Button>
       </div>
     </Section>

@@ -1,4 +1,4 @@
-// Transmitada — servidor
+// Transmit (antigo Transmitada) — servidor
 // - Login com senha do grupo (desafio HMAC, a senha nunca trafega)
 // - Lista de quem está ao vivo (presença em tempo real)
 // - SFU mediasoup: quem transmite envia 1 vez, o servidor replica para cada espectador.
@@ -371,7 +371,7 @@ async function startServer(options = {}) {
   const server = http.createServer((req, res) => {
     if (req.url === "/health") { res.writeHead(200); return res.end("ok"); }
     res.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
-    res.end("Servidor Transmitada rodando. Use o app para conectar.\n");
+    res.end("Servidor Transmit rodando. Use o app para conectar.\n");
   });
   const wss = new WebSocketServer({ server, maxPayload: 1_000_000 });
 
@@ -404,7 +404,7 @@ async function startServer(options = {}) {
   await new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(cfg.port, () => {
-      log(`Transmitada servidor ouvindo em :${cfg.port} (sinalização) e :${cfg.rtcPort} UDP/TCP (mídia)`);
+      log(`Transmit servidor ouvindo em :${cfg.port} (sinalização) e :${cfg.rtcPort} UDP/TCP (mídia)`);
       log(`IP anunciado: ${cfg.publicIp || firstLocalIp() + " (local — defina publicIp na VPS)"}${cfg.lanIp ? " + rede local " + cfg.lanIp : ""}${cfg.ipv6 ? " + IPv6 " + cfg.ipv6 : ""}`);
       if (!options.noConfigFile) log(`Senha do grupo: ${cfg.password}   (em ${CONFIG_FILE})`);
       resolve();

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Instala/atualiza o servidor Transmitada numa VPS Ubuntu (Oracle Cloud, x86 ou ARM).
+# Instala/atualiza o servidor Transmit (antigo Transmitada) numa VPS Ubuntu (Oracle Cloud, x86 ou ARM).
 # Uso:  curl -fsSL https://raw.githubusercontent.com/WilzoZiza/transmitada/main/server/deploy/install.sh | sudo bash
 set -euo pipefail
 
@@ -20,7 +20,7 @@ if ! command -v node >/dev/null || [ "$(node -p 'process.versions.node.split("."
   apt-get install -y nodejs
 fi
 
-echo "==> Baixando o Transmitada"
+echo "==> Baixando o Transmit"
 if [ -d "$DIR/.git" ]; then git -C "$DIR" pull --ff-only; else git clone --depth 1 "$REPO" "$DIR"; fi
 id transmitada >/dev/null 2>&1 || useradd --system --home "$DIR" --shell /usr/sbin/nologin transmitada
 cd "$DIR/server"
@@ -89,7 +89,7 @@ PASS_NOW=$(python3 -c "import json;print(json.load(open('$CFG'))['password'])")
 cat <<EOF
 
 =====================================================
-  Transmitada instalado!
+  Transmit instalado!
   Servidor:        $PUBLIC_IP:$PORT
   Senha do grupo:  $PASS_NOW
 

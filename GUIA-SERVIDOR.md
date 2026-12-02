@@ -1,4 +1,4 @@
-# Servidor do Transmitada na Oracle Cloud (grátis)
+# Servidor do Transmit na Oracle Cloud (grátis)
 
 O servidor é o "meio de campo": todo mundo conecta **para ele**. Por isso funciona mesmo com CGNAT (o caso do "ele me vê, eu não vejo ele"). Quem transmite envia uma vez e o servidor replica para cada espectador.
 
@@ -45,7 +45,7 @@ curl -fsSL https://raw.githubusercontent.com/WilzoZiza/transmitada/main/server/d
 No final ele mostra o **endereço do servidor** e a **senha do grupo**.
 
 ## 5. Entrar no app
-Abra o Transmitada e preencha:
+Abra o Transmit e preencha:
 - **Servidor:** `SEU_IP:7000`
 - **Senha do grupo:** a senha que o instalador mostrou
 - **Apelido:** como você quer aparecer

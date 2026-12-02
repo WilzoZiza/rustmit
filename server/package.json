@@ -2,7 +2,7 @@
   "name": "transmitada-server",
   "version": "1.0.0",
   "private": true,
-  "description": "Servidor do Transmitada: login do grupo, lista de quem está ao vivo e SFU (mediasoup).",
+  "description": "Servidor do Transmit: login do grupo, lista de quem está ao vivo e SFU (mediasoup).",
   "main": "server.js",
   "type": "commonjs",
   "scripts": {

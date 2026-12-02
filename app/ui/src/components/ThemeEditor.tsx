@@ -134,17 +134,17 @@ function ShareSection() {
       <div className="flex items-center gap-3">
         <Button variant="secondary" size="sm" onClick={async () => {
           const t: any = { ...currentTheme() }; if (!withImg) delete t.bgImage;
-          const c = "TRANSMITADA-TEMA:" + btoa(unescape(encodeURIComponent(JSON.stringify(t))));
+          const c = "TRANSMIT-TEMA:" + btoa(unescape(encodeURIComponent(JSON.stringify(t))));
           await T.copy(c);
           toast(t.bgImage ? `Código copiado (com imagem, ${Math.round(c.length / 1024)} KB).` : "Código do tema copiado! Mande para os amigos.", 3500, "success");
         }}><Copy /> Copiar código do tema</Button>
         <label className="flex cursor-pointer items-center gap-2 text-xs"><Checkbox checked={withImg} onCheckedChange={v => setWithImg(!!v)} /> incluir imagem de fundo</label>
       </div>
       <div className="flex gap-2">
-        <Input value={code} onChange={e => setCode(e.target.value)} placeholder="Cole aqui um código TRANSMITADA-TEMA:…" />
+        <Input value={code} onChange={e => setCode(e.target.value)} placeholder="Cole aqui um código TRANSMIT-TEMA:…" />
         <Button variant="secondary" size="sm" className="h-9" onClick={() => {
           try {
-            const m = code.trim().match(/TRANSMITADA-TEMA:([A-Za-z0-9+/=]+)/); if (!m) throw new Error("não parece um código de tema");
+            const m = code.trim().match(/TRANSMIT(?:ADA)?-TEMA:([A-Za-z0-9+/=]+)/); if (!m) throw new Error("não parece um código de tema");
             const t = JSON.parse(decodeURIComponent(escape(atob(m[1]))));
             const clean: any = {};
             for (const [k] of COLOR_FIELDS) if (/^#[0-9a-f]{6}$/i.test(t[k] || "")) clean[k] = t[k];

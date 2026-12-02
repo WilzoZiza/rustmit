@@ -1,4 +1,4 @@
-// Transmitada — processo principal (Electron)
+// Transmit (antigo Transmitada) — processo principal (Electron)
 "use strict";
 const { app, BrowserWindow, ipcMain, desktopCapturer, screen, MessageChannelMain, Menu, shell, clipboard, session, globalShortcut, Notification, Tray, nativeImage, dialog, net } = require("electron");
 const { readZip, writeZip } = require("./zip");
@@ -7,15 +7,18 @@ const fs = require("fs");
 const { spawn, execFile } = require("child_process");
 const os = require("os");
 
-const NAME = "Transmitada";
+const NAME = "Transmit";        // nome que aparece (até a 1.3 era "Transmitada")
+// Nome interno, que NÃO muda com o nome do app: pasta de dados (%APPDATA%\Transmitada), .exe, entrada de
+// inicialização do Windows, regras do firewall e o nome do instalador (o relançador das versões antigas procura por ele)
+const ID = "Transmitada";
 const APP_ID = "br.transmitada.app";
 const DEFAULT_PORT = 7000, DEFAULT_RTC = 40000;
 const REPO_URL = "https://github.com/WilzoZiza/transmitada";   // instalador, versões e novidades
 
 // Perfis separados (permite abrir 2 instâncias para teste: --profile=teste)
 const profileArg = process.argv.find(a => a.startsWith("--profile="));
-if (profileArg) app.setPath("userData", path.join(app.getPath("appData"), NAME + "-" + profileArg.split("=")[1]));
-else if (!app.requestSingleInstanceLock()) { app.quit(); }
+app.setPath("userData", path.join(app.getPath("appData"), profileArg ? ID + "-" + profileArg.split("=")[1] : ID));
+if (!profileArg && !app.requestSingleInstanceLock()) app.quit();
 
 // Qualidade máxima de captura/codificação
 // TRANSMITADA_FEATURES / TRANSMITADA_DISABLE_FEATURES: liga/desliga recursos do Chromium (testes de captura)
@@ -181,7 +184,7 @@ ipcMain.on("tray:state", (_e, s) => { trayState = { ...trayState, ...s }; update
 const startedAtLogin = process.argv.includes("--autostart");
 const startHidden = () => startedAtLogin && readSettings().closeToTray !== false;   // sem bandeja: abre a janela normal
 const loginProfile = profileArg ? profileArg.split("=")[1] : (app.isPackaged ? "" : "dev");
-const loginName = loginProfile ? `${NAME}-${loginProfile}` : NAME;
+const loginName = loginProfile ? `${ID}-${loginProfile}` : ID;
 const loginArgs = () => [...(app.isPackaged ? [] : [app.getAppPath()]), ...(profileArg ? [profileArg] : []), "--autostart"];
 const RUN_KEY = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 const APPROVED_KEY = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run";
@@ -320,7 +323,7 @@ ipcMain.handle("sounds:get", (_e, name) => {
   return null;
 });
 const soundsReadme = () => [   // reescrito a cada vez: a lista cresce quando entra som novo
-  "Sons próprios do Transmitada",
+  "Sons próprios do Transmit",
   "",
   "Coloque aqui um arquivo com um destes nomes para trocar o som que vem no app",
   "(.wav, .mp3, .ogg, .opus, .flac ou .m4a, até 8 MB):",
@@ -364,7 +367,7 @@ ipcMain.handle("sounds:export", async () => {
   let file = testZip(true);
   if (!file) {
     const r = await dialog.showSaveDialog(win, { title: "Exportar sons", buttonLabel: "Exportar",
-      defaultPath: path.join(app.getPath("downloads"), "Sons do Transmitada.zip"), filters: [{ name: "Arquivo .zip", extensions: ["zip"] }] });
+      defaultPath: path.join(app.getPath("downloads"), "Sons do Transmit.zip"), filters: [{ name: "Arquivo .zip", extensions: ["zip"] }] });
     if (r.canceled || !r.filePath) return { ok: false, canceled: true };
     file = r.filePath;
   }
@@ -387,7 +390,7 @@ function importSoundsZip(buf) {
     if (!SOUND_NAMES.includes(name) || !SOUND_EXTS.includes(ext) || !e.size || e.size > MAX_SOUND || found.has(name)) continue;
     found.set(name, { ext, entry: e });
   }
-  if (!found.size) return { ok: false, error: "Esse .zip não tem nenhum som do Transmitada (os nomes estão no LEIA-ME da pasta de sons)." };
+  if (!found.size) return { ok: false, error: "Esse .zip não tem nenhum som do Transmit (os nomes estão no LEIA-ME da pasta de sons)." };
   const data = [...found].map(([name, { ext, entry }]) => ({ name, ext, buf: entry.read() }));   // lê tudo antes de trocar algum
   fs.mkdirSync(SOUNDS_DIR(), { recursive: true });
   for (const { name, ext, buf } of data) {
@@ -414,7 +417,7 @@ ipcMain.handle("sounds:import", async () => {
 });
 // Pacote de sons opcional (os sons do dono do projeto), guardado numa release separada do GitHub ("sons"): não vai no
 // instalador nem no git. Baixa e importa como um .zip comum. TRANSMITADA_SOUNDS_PACK_URL troca o endereço (testes).
-const SOUNDS_PACK_URL = process.env.TRANSMITADA_SOUNDS_PACK_URL || "https://github.com/WilzoZiza/transmitada/releases/download/sons/Sons-do-Transmitada.zip";
+const SOUNDS_PACK_URL = process.env.TRANSMITADA_SOUNDS_PACK_URL || "https://github.com/WilzoZiza/transmitada/releases/download/sons/Sons-do-Transmit.zip";
 ipcMain.handle("sounds:pack", async () => {
   let r;
   try {
@@ -448,7 +451,7 @@ ipcMain.handle("capture:sources", async () => {
   const displays = screen.getAllDisplays();
   for (const s of sources) if (s.display_id) sourceDisplay.set(s.id, s.display_id);
   return sources
-    .filter(s => !s.name.startsWith("Transmitada"))
+    .filter(s => !s.name.startsWith("Transmit"))   // a própria janela (Transmit/Transmitada)
     .map(s => {
       const d = s.display_id ? displays.find(x => String(x.id) === String(s.display_id)) : null;
       return {
@@ -579,7 +582,7 @@ async function busyPorts(port, rtcPort) {
 // só como último recurso: ele depende de serviços do Windows e falhava em roteadores com UPnP ligado.
 const nat = require("./nat.js");
 async function windowsUpnpMap(lan, port, rtcPort) {
-  const lines = hostPorts(port, rtcPort).map(([p, n]) => `try { $m.Remove(${n},'${p}') } catch {}; $m.Add(${n},'${p}',${n},'${lan}',$true,'${NAME}') | Out-Null`);
+  const lines = hostPorts(port, rtcPort).map(([p, n]) => `try { $m.Remove(${n},'${p}') } catch {}; $m.Add(${n},'${p}',${n},'${lan}',$true,'${ID}') | Out-Null`);
   const r = await ps(`$n = New-Object -ComObject HNetCfg.NATUPnP; $m = $n.StaticPortMappingCollection; if ($m -eq $null) { 'sem-upnp'; exit }; ${lines.join("; ")}; 'ok'`);
   if (!r.out.endsWith("ok")) return null;
   return { close: async () => {
@@ -602,15 +605,15 @@ async function ensureFirewall() {
   const list = progs.map(p => `'${p}'`).join(",");
   const checkScript = `$p = @(${list}); $f = Get-NetFirewallApplicationFilter | Where-Object { $p -contains $_.Program }; ` +
     `$rules = $f | Get-NetFirewallRule | Where-Object { $_.Direction -eq 'Inbound' -and $_.Enabled -eq 'True' }; ` +
-    `$block = @($rules | Where-Object { $_.Action -eq 'Block' }).Count; $allow = @($rules | Where-Object { $_.Action -eq 'Allow' -and $_.DisplayName -like '${NAME} (*' }).Count; ` +
+    `$block = @($rules | Where-Object { $_.Action -eq 'Block' }).Count; $allow = @($rules | Where-Object { $_.Action -eq 'Allow' -and $_.DisplayName -like '${ID} (*' }).Count; ` +
     `if ($block -eq 0 -and $allow -ge 2) { 'ok' } else { "faltando b=$block a=$allow" }`;
   const check = await ps(checkScript);
   if (check.out === "ok") return true;
   const fix = `$p = @(${list}); ` +
     `Get-NetFirewallApplicationFilter | Where-Object { $p -contains $_.Program } | Get-NetFirewallRule | Where-Object { $_.Direction -eq 'Inbound' -and $_.Action -eq 'Block' } | Remove-NetFirewallRule; ` +
-    `Get-NetFirewallRule -DisplayName '${NAME} (*' -ErrorAction SilentlyContinue | Remove-NetFirewallRule; ` +
-    `New-NetFirewallRule -DisplayName '${NAME} (app)' -Direction Inbound -Action Allow -Program '${progs[0]}' -Profile Any | Out-Null; ` +
-    `New-NetFirewallRule -DisplayName '${NAME} (midia)' -Direction Inbound -Action Allow -Program '${progs[1]}' -Profile Any | Out-Null`;
+    `Get-NetFirewallRule -DisplayName '${ID} (*' -ErrorAction SilentlyContinue | Remove-NetFirewallRule; ` +
+    `New-NetFirewallRule -DisplayName '${ID} (app)' -Direction Inbound -Action Allow -Program '${progs[0]}' -Profile Any | Out-Null; ` +
+    `New-NetFirewallRule -DisplayName '${ID} (midia)' -Direction Inbound -Action Allow -Program '${progs[1]}' -Profile Any | Out-Null`;
   await ps(fix, true);
   return (await ps(checkScript)).out === "ok";
 }
@@ -622,7 +625,7 @@ async function startHosting({ password, port = +process.env.TRANSMITADA_HOST_POR
   const busy = await busyPorts(port, rtcPort);
   if (busy.length) {
     console.log("[servidor] portas ocupadas neste PC:", busy.join(", "), "| roteador não foi mexido");
-    throw new Error(`as portas ${busy.join(", ")} já estão em uso neste PC. Provavelmente o Transmitada já está hospedando ` +
+    throw new Error(`as portas ${busy.join(", ")} já estão em uso neste PC. Provavelmente o Transmit já está hospedando ` +
       `(talvez escondido na bandeja) ou outro programa usa essas portas. Para entrar no servidor que já está ligado, use ` +
       `"Entrar" com o servidor 127.0.0.1:${port}.`);
   }
@@ -634,7 +637,7 @@ async function startHosting({ password, port = +process.env.TRANSMITADA_HOST_POR
   const fake = process.env.TRANSMITADA_NAT_FAKE;
   const ports = HOST_TEST
     ? { ok: fake ? fake.split(",")[1] === "1" : false, method: null, nat: fake ? fake.split(",")[0] : "unknown", why: fake ? "simulado" : "teste", gateway, close: async () => {} }
-    : await nat.openPorts({ lan, gateway, publicIp: pub, ports: hostPorts(port, rtcPort), desc: NAME,
+    : await nat.openPorts({ lan, gateway, publicIp: pub, ports: hostPorts(port, rtcPort), desc: ID,
         windowsFallback: () => windowsUpnpMap(lan, port, rtcPort) });
   const upnp = ports.ok;
   console.log("[servidor] portas", upnp ? `ok (${ports.method})` : "não", "| rede", ports.nat, "| IP público", pub ? "ok" : "desconhecido");
@@ -912,7 +915,7 @@ async function installUpdate() {
       `Start-Sleep 2; $t = 0; ` +
       `while ((Get-Process | Where-Object { $_.ProcessName -like 'Transmitada-Setup*' -or $_.ProcessName -like 'Un_*' }) -and $t -lt 240) { Start-Sleep 1; $t++ }; ` +
       `Start-Sleep 2; ` +
-      `if (-not (Get-Process -Name '${NAME}' -ErrorAction SilentlyContinue)) { Start-Process -FilePath '${exe}' }`;
+      `if (-not (Get-Process -Name '${ID}' -ErrorAction SilentlyContinue)) { Start-Process -FilePath '${exe}' }`;
     spawn("powershell.exe", ["-NoProfile", "-WindowStyle", "Hidden", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")],
       { detached: true, stdio: "ignore", windowsHide: true }).unref();
     console.log("[update] relançador agendado");

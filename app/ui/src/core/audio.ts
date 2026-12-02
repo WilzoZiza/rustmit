@@ -4,7 +4,7 @@ import { get, set } from "./store";
 import { S, saveSettings } from "./settings";
 
 // Apps de voz ficam desmarcados por padrão (para não transmitir a call de volta)
-const VOICE_APPS = /^(discord|discordptb|discordcanary|teamspeak|ts3client_win64|zoom|skype|ms-teams|teams|whatsapp|telegram|slack|guilded|element|signal|vesktop|transmitada|electron)\.exe$/i;
+const VOICE_APPS = /^(discord|discordptb|discordcanary|teamspeak|ts3client_win64|zoom|skype|ms-teams|teams|whatsapp|telegram|slack|guilded|element|signal|vesktop|transmitada|transmit|electron)\.exe$/i;
 
 let audioCtx: AudioContext | null = null;
 let audioDest: MediaStreamAudioDestinationNode | null = null;

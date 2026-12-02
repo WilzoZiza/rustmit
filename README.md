@@ -1,6 +1,8 @@
-# Transmitada
+# Transmit
 
-**⬇ [Baixar o Transmitada para Windows](https://github.com/WilzoZiza/transmitada/releases/latest/download/Transmitada-Setup.exe)**: depois de instalado, o app se atualiza sozinho.
+*(até a versão 1.3 se chamava Transmitada)*
+
+**⬇ [Baixar o Transmit para Windows](https://github.com/WilzoZiza/transmitada/releases/latest/download/Transmit-Setup.exe)**: depois de instalado, o app se atualiza sozinho.
 
 Transmita a tela do seu PC para os amigos, em alta qualidade, sem depender do Discord.
 
@@ -8,6 +10,8 @@ Transmita a tela do seu PC para os amigos, em alta qualidade, sem depender do Di
 - **Imagem boa de verdade**: na resolução do seu monitor e a até **120 fps**, usando a placa de vídeo.
 - **Até 4 telas ou janelas** na mesma transmissão.
 - **Som só dos apps que você escolher**: o Discord fica de fora e cada app tem o próprio volume. Não usa microfone.
+- **Mixer de quem assiste**: cada um ajusta o volume de cada app que você está transmitindo (o jogo mais alto, a
+  música do navegador mais baixa…), só para si, pela setinha ao lado do volume.
 - **Assistir várias pessoas ao mesmo tempo**, com divisórias que dá para arrastar entre as telas.
 - **Lista de quem está ao vivo**: abriu, clicou, assistiu.
 - **Salas ativas**: os servidores em que você já entrou aparecem na tela inicial (só os que estão no ar, com quem está
@@ -37,7 +41,8 @@ ninguém: veja o [GUIA-SERVIDOR.md](GUIA-SERVIDOR.md).
 ## Histórico de versões
 | Versão | O que mudou |
 |---|---|
-| **1.3.0** | Novidades de cada versão no menu, seletor de salas ativas e cursor de jogo só no que está sendo transmitido. Modo Bapo removido. |
+| **1.4.0** | Novo nome: Transmit. Mixer de quem assiste (volume de cada app), sons de aviso começando em 5% e pacote de sons opcional. |
+| 1.3.0 | Novidades de cada versão no menu, seletor de salas ativas e cursor de jogo só no que está sendo transmitido. Modo Bapo removido. |
 | 1.2.2 | Aviso de atualização pronta com o app na bandeja. |
 | 1.2.1 | Some a seta parada no meio do jogo e cada um escolhe o próprio ícone. |
 | 1.2.0 | Modos Will e Bapo na tela inicial (o Bapo saiu na 1.3.0). |

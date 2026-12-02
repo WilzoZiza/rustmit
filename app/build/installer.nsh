@@ -5,3 +5,10 @@
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "Transmitada"
   ${endIf}
 !macroend
+
+; 1.4: o app passou a se chamar "Transmit". O electron-builder costuma renomear o atalho antigo; se sobrar algum
+; "Transmitada.lnk" (área de trabalho ou menu Iniciar), ele sai para não ficarem dois atalhos.
+!macro customInstall
+  Delete "$DESKTOP\Transmitada.lnk"
+  Delete "$SMPROGRAMS\Transmitada.lnk"
+!macroend
