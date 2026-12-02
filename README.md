@@ -6,6 +6,11 @@
 
 Transmita a tela do seu PC para os amigos, em alta qualidade, sem depender do Discord.
 
+> **PC mais fraco ou quer sobrar mais processador para o jogo?** Experimente o
+> **[Rustmit](https://github.com/WilzoZiza/rustmit)**, a versão *lite* do Transmit: mesmo app, com um motor em Rust que
+> manda a tela direto da placa de vídeo e usa bem menos processador. Pode ficar instalado junto, e quem usa um assiste
+> quem usa o outro. **⬇ [Baixar o Rustmit](https://github.com/WilzoZiza/rustmit/releases/latest/download/Rustmit-Setup.exe)**
+
 ## O que ele faz
 - **Imagem boa de verdade**: na resolução do seu monitor e a até **120 fps**, usando a placa de vídeo.
 - **Até 4 telas ou janelas** na mesma transmissão.
