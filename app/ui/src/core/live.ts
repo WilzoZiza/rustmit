@@ -231,6 +231,13 @@ T.onEngineMsg?.(({ key, kind, data }: any) => {
 T.onEngineEnded?.(async ({ key, code, err }: any) => {
   if (key !== "v0" || !L?.nv || L.nv.stopping) return;
   if (nativeWait) { log("ERRO motor leve ao começar", code, err); nativeWait(null); nativeWait = null; return; }   // o startNative trata
+  if (/tela mudou/.test(err || "") && L.src) {
+    // resolução ou orientação do monitor mudou: recomeça o motor com o tamanho novo
+    log("motor leve: a tela mudou de tamanho, reiniciando", err);
+    const m = /(\d+)x(\d+)/.exec(err);
+    if (m) L.src = { ...L.src, width: +m[1], height: +m[2] };
+    try { await startNative(L.src); pushSources(); return; } catch (e: any) { log("ERRO reiniciar o motor leve", e.message); }
+  }
   log("ERRO motor leve parou", code, err);
   toast("O motor leve parou (" + (err || "código " + code) + "). Voltando para o modo normal.", 7000, "error");
   await fallbackToWebRTC();

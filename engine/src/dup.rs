@@ -43,6 +43,7 @@ pub struct Dup {
     pub draw_cursor: bool,
     pub lost: u32,
     logged: bool,
+    resized: Option<(u32, u32)>,
 }
 
 struct Cursor {
@@ -203,6 +204,7 @@ impl Dup {
                 desk_w: width,
                 desk_h: height,
                 rotation: 1,
+                resized: None,
                 frame,
                 frame_rtv: rtv.unwrap(),
                 cursor,
@@ -224,6 +226,13 @@ impl Dup {
                 Err(_) => self.output.DuplicateOutput(&self.device),
             };
             let d = d.map_err(|e| format!("DuplicateOutput: {e}"))?;
+            // troca de resolução/orientação no meio da transmissão: quem chamou reinicia o motor com o tamanho novo
+            let od = self.output.GetDesc().map_err(|e| e.to_string())?;
+            let (w, h) = ((od.DesktopCoordinates.right - od.DesktopCoordinates.left) as u32, (od.DesktopCoordinates.bottom - od.DesktopCoordinates.top) as u32);
+            if (w, h) != (self.width, self.height) {
+                self.resized = Some((w, h));
+                return Err(format!("tela mudou: {w}x{h}"));
+            }
             let dd = d.GetDesc();
             eprintln!("duplicação: {}x{} rotação {} (área de trabalho {}x{})", dd.ModeDesc.Width, dd.ModeDesc.Height, dd.Rotation.0, self.width, self.height);
             self.rotation = dd.Rotation.0;
@@ -236,7 +245,10 @@ impl Dup {
     pub fn acquire(&mut self) -> Result<bool, String> {
         if self.dup.is_none() {
             // perdida (tela de UAC, troca de resolução): tenta reabrir de vez em quando
-            if self.reopen().is_err() {
+            if let Err(e) = self.reopen() {
+                if self.resized.is_some() {
+                    return Err(e);
+                }
                 return Ok(false);
             }
         }
