@@ -242,6 +242,9 @@ tela inicial; "Baixar pacote" de `TRANSMITADA_SOUNDS_PACK_URL`; log `PACOTE`), `
   e põe `lastVersion` = versão atual); log `[dados]`. O `installer.nsh` NÃO apaga nada do Transmit. Mesmas portas
   (7000/40000): o `busyPorts` impede os dois de hospedarem juntos. O pacote de sons continua na release `sons` do
   transmitada. Variáveis de teste continuam `TRANSMITADA_*`. Mudanças da `main` entram por merge (conflitos nos nomes).
+  Identidade visual própria: logo animado `ui/public/logo-rustmit.png` (APNG 128 px do GIF, recorte seguindo o rosto),
+  ícone `build/icon.*` no quadro do sorriso e tema padrão **Rustmit** (`DEFAULT_THEME` em `core/theme.ts`; verde da
+  jaqueta + ciano do visor). Quem escolheu outro tema no Transmit continua com ele ao copiar os dados.
 - Motor leve (Rust, **ligado por padrão no Rustmit**: `settings.nativeEngine !== false`, caixa "Motor leve (beta)" na qualidade): a
   tela principal (`v0`) vai por `AudioHelper video` = DXGI Desktop Duplication → cursor desenhado por shader →
   VideoProcessor BGRA→NV12 → MFT H.264 da placa (assíncrono, CBR, baixa latência, sem B-frames) → RTP (RFC 6184, MTU

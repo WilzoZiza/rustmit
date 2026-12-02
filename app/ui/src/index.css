@@ -8,21 +8,21 @@
   Todas as cores são variáveis: o editor de temas troca em tempo real (ver core/theme.ts).
 */
 :root {
-  --background: #0a0612;     /* fundo do app */
-  --sidebar: #100a1c;        /* barra lateral */
-  --card: #171026;           /* painéis e cartões */
-  --secondary: #221839;      /* painéis em destaque */
-  --muted: #221839;
-  --accent: #2f2250;         /* fundo de hover / botões secundários */
-  --border: #2a2140;         /* bordas e divisórias */
-  --foreground: #f1eaff;     /* texto */
-  --muted-foreground: #a99cc8;
-  --primary: #b154d6;        /* cor principal (botões de ação) */
+  --background: #070b08;     /* fundo do app */
+  --sidebar: #0b120d;        /* barra lateral */
+  --card: #101a13;           /* painéis e cartões */
+  --secondary: #16251a;      /* painéis em destaque */
+  --muted: #16251a;
+  --accent: #1f3424;         /* fundo de hover / botões secundários */
+  --border: #1f3226;         /* bordas e divisórias */
+  --foreground: #eef8ef;     /* texto */
+  --muted-foreground: #93aa99;
+  --primary: #4fa83f;        /* cor principal (botões de ação) */
   --primary-foreground: #ffffff;
-  --highlight: #8099fd;      /* destaque (links, seleção, foco) */
-  --destructive: #ff4d79;    /* AO VIVO / perigo */
-  --warning: #f0b232;
-  --success: #5fe3b0;
+  --highlight: #22dfe2;      /* destaque (links, seleção, foco) */
+  --destructive: #ff5a64;    /* AO VIVO / perigo */
+  --warning: #fecf7a;
+  --success: #5fe39a;
 
   --popover: var(--card);
   --popover-foreground: var(--foreground);

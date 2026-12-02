@@ -30,7 +30,7 @@ export function Sidebar() {
   return (
     <aside className="glass-side flex h-full min-h-0 flex-col border-r px-3 pt-3.5">
       <div className="mb-3 flex items-center gap-2.5 px-1">
-        <img src="logo-lucy.png" className="chamfer-sm size-8 rounded-lg object-cover shadow-[0_0_14px_color-mix(in_srgb,var(--primary)_55%,transparent)]" />
+        <img src="logo-rustmit.png" className="chamfer-sm size-8 rounded-lg object-cover shadow-[0_0_14px_color-mix(in_srgb,var(--primary)_55%,transparent)]" />
         <span className="text-[17px] font-bold">Rustmit</span>
         <VersionNotes className="mt-1" />
       </div>

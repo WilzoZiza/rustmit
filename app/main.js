@@ -102,7 +102,7 @@ function createWindow() {
     width: 1280, height: 800, minWidth: 900, minHeight: 600,
     // testes automáticos: sempre no monitor principal (o usuário trabalha nos outros)
     ...(process.env.TRANSMITADA_AUTOTEST ? (({ x, y, width, height }) => ({ x: x + Math.max(0, Math.round((width - 1280) / 2)), y: y + Math.max(0, Math.round((height - 800) / 2)) }))(screen.getPrimaryDisplay().workArea) : {}),
-    backgroundColor: "#0a0612", title: NAME, autoHideMenuBar: true, icon: path.join(__dirname, "build", "icon.ico"),
+    backgroundColor: "#070b08", title: NAME, autoHideMenuBar: true, icon: path.join(__dirname, "build", "icon.ico"),
     show: !startHidden(),   // aberto junto com o Windows: começa na bandeja
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false,
                       backgroundThrottling: false },

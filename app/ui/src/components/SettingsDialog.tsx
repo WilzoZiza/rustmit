@@ -3,7 +3,7 @@ import { Keyboard, Palette, ArrowCircleUp, AppWindow, PencilSimple, Eraser, Circ
 import { useApp, set } from "@/core/store";
 import { saveSettings, S, editTheme, selectTheme } from "@/core/settings";
 import { applyShortcutSetting, checkUpdate, installUpdate, downloadUpdate } from "@/core/session";
-import { THEMES, ACCENTS, CORNERS, currentTheme, applyAppearance } from "@/core/theme";
+import { THEMES, DEFAULT_THEME, ACCENTS, CORNERS, currentTheme, applyAppearance } from "@/core/theme";
 import { T } from "@/core/util";
 import { chooseAvatar, setAvatar } from "@/core/avatar";
 import { SOUNDS, playSound, soundVolume } from "@/core/sounds";
@@ -210,13 +210,13 @@ export const setLook = editTheme;
 function AppearanceSection() {
   const s = useApp(st => st.settings);
   const t = currentTheme(s);
-  const all: [string, any][] = [...Object.entries(THEMES), ...(s.custom ? [["custom", { ...THEMES.neon, ...s.custom, name: s.custom.name || "Personalizado" }] as [string, any]] : [])];
+  const all: [string, any][] = [...Object.entries(THEMES), ...(s.custom ? [["custom", { ...THEMES[DEFAULT_THEME], ...s.custom, name: s.custom.name || "Personalizado" }] as [string, any]] : [])];
   return (
     <Section icon={Palette} title="Aparência">
       <div className="grid grid-cols-4 gap-2">
         {all.map(([id, th]) => (
           <button key={id} onClick={() => selectTheme(id)}
-            className={cn("chamfer-sm relative h-16 overflow-hidden rounded-lg border-2 text-xs font-semibold", (s.theme || "neon") === id ? "border-primary" : "border-transparent")}
+            className={cn("chamfer-sm relative h-16 overflow-hidden rounded-lg border-2 text-xs font-semibold", (s.theme || DEFAULT_THEME) === id ? "border-primary" : "border-transparent")}
             style={{ background: th.bg, color: th.text }}>
             <span className="absolute inset-x-1.5 top-1.5 h-3.5 rounded-sm" style={{ background: th.panel }} />
             <span className="absolute top-1.5 left-1.5 h-3.5 w-6 rounded-sm" style={{ background: th.go }} />

@@ -2,7 +2,7 @@ import * as React from "react";
 import { Palette, Image as ImageIcon, TextAa, ShareNetwork, X, ArrowCounterClockwise, Copy, DownloadSimple, Trash } from "@phosphor-icons/react";
 import { useApp, set } from "@/core/store";
 import { saveSettings, S, editTheme } from "@/core/settings";
-import { THEMES, DEFAULT_LOOK, COLOR_FIELDS, CORNERS, FONTS, currentTheme, applyAppearance } from "@/core/theme";
+import { THEMES, DEFAULT_THEME, DEFAULT_LOOK, COLOR_FIELDS, CORNERS, FONTS, currentTheme, applyAppearance } from "@/core/theme";
 import { T, toast } from "@/core/util";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -94,7 +94,7 @@ export function ThemeEditor() {
         <ShareSection />
       </div>
       <div className="flex items-center gap-2 border-t px-5 py-3">
-        <Button variant="ghost" onClick={() => edit({ ...THEMES.neon, ...DEFAULT_LOOK, name: "Personalizado" })}><ArrowCounterClockwise /> Restaurar padrão (Neon)</Button>
+        <Button variant="ghost" onClick={() => edit({ ...THEMES[DEFAULT_THEME], ...DEFAULT_LOOK, name: "Personalizado" })}><ArrowCounterClockwise /> Restaurar padrão (Rustmit)</Button>
         <div className="flex-1" />
         <Button className="chamfer-sm" onClick={() => set({ themeEditorOpen: false })}>Pronto</Button>
       </div>
@@ -153,7 +153,7 @@ function ShareSection() {
             if (typeof t.font === "string") clean.font = t.font.slice(0, 60);
             if (typeof t.name === "string") clean.name = t.name.slice(0, 24);
             if (typeof t.bgImage === "string" && t.bgImage.startsWith("data:image/")) clean.bgImage = t.bgImage;
-            edit({ ...THEMES.neon, ...DEFAULT_LOOK, ...clean });
+            edit({ ...THEMES[DEFAULT_THEME], ...DEFAULT_LOOK, ...clean });
             setCode(""); toast(`Tema "${clean.name || "Personalizado"}" aplicado!`, 3500, "success");
           } catch (e: any) { toast("Código inválido: " + e.message, 4000, "error"); }
         }}><DownloadSimple /> Aplicar</Button>

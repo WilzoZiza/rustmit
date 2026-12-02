@@ -11,7 +11,10 @@ export const COLOR_FIELDS: [string, string, string][] = [
   ["ok", "--success", "Online / sucesso"],
 ];
 const BASE = { bad: "#ff4d79", warn: "#f0b232", ok: "#5fe3b0" };
+// Tema padrão do Rustmit: as cores do personagem do logo (jaqueta verde, visor ciano, pele salmão)
+export const DEFAULT_THEME = "rustmit";
 export const THEMES: Record<string, any> = {
+  rustmit:   { name: "Rustmit",    bg: "#070b08", bg2: "#0b120d", panel: "#101a13", panel2: "#16251a", panel3: "#1f3424", line: "#1f3226", text: "#eef8ef", muted: "#93aa99", go: "#4fa83f", accent: "#22dfe2", bad: "#ff5a64", warn: "#fecf7a", ok: "#5fe39a" },
   neon:      { name: "Neon",       bg: "#0a0612", bg2: "#100a1c", panel: "#171026", panel2: "#221839", panel3: "#2f2250", line: "#2a2140", text: "#f1eaff", muted: "#a99cc8", go: "#b154d6", accent: "#8099fd", ...BASE },
   padrao:    { name: "Padrão",     bg: "#111214", bg2: "#18191c", panel: "#1e1f22", panel2: "#2b2d31", panel3: "#35373c", line: "#303238", text: "#ececee", muted: "#9a9ca3", go: "#1f9d6b", accent: "#5865f2", bad: "#e5484d", warn: "#f0b232", ok: "#23a55a" },
   meianoite: { name: "Meia-noite", bg: "#0b1020", bg2: "#10172b", panel: "#151d35", panel2: "#1d2745", panel3: "#283357", line: "#24305a", text: "#e6ebff", muted: "#8d98bd", go: "#3b82f6", accent: "#60a5fa", ...BASE },
@@ -21,7 +24,7 @@ export const THEMES: Record<string, any> = {
 };
 export const DEFAULT_LOOK = { corners: "round", radius: 1, scale: 1, font: "Segoe UI", bgImage: null as string | null, bgDim: 0.45, panelAlpha: 0.72, blur: 14 };
 export const FONTS = ["Segoe UI", "Segoe UI Variable Display", "Bahnschrift", "Trebuchet MS", "Verdana", "Tahoma", "Georgia", "Consolas", "Cascadia Code", "Comic Sans MS"];
-export const ACCENTS = ["#b154d6", "#8099fd", "#5fe3f0", "#f7e43a", "#ff4d79", "#1f9d6b", "#5865f2", "#f97316"];
+export const ACCENTS = ["#4fa83f", "#22dfe2", "#b154d6", "#8099fd", "#5fe3f0", "#f7e43a", "#ff4d79", "#1f9d6b", "#5865f2", "#f97316"];
 export const CORNERS = [{ id: "round", label: "Arredondado", base: 12 }, { id: "subtle", label: "Discreto", base: 6 }, { id: "cut", label: "Cortado", base: 0 }];
 
 export function shade(hex: string, amt: number) {
@@ -32,16 +35,16 @@ export const isLight = (hex: string) => { const n = parseInt(hex.slice(1), 16); 
 
 // Tema efetivo: um pronto (sem ajustes) ou o personalizado. Qualquer ajuste num tema pronto vira o personalizado.
 export function currentTheme(s = get().settings) {
-  if (s.theme === "custom" && s.custom) return { ...THEMES.neon, ...DEFAULT_LOOK, ...s.custom };
-  return { ...(THEMES[s.theme] || THEMES.neon), ...DEFAULT_LOOK };
+  if (s.theme === "custom" && s.custom) return { ...THEMES[DEFAULT_THEME], ...DEFAULT_LOOK, ...s.custom };
+  return { ...(THEMES[s.theme] || THEMES[DEFAULT_THEME]), ...DEFAULT_LOOK };
 }
 
 // Configurações antigas: tema "Claro" (removido) e ajustes de cor/cantos salvos por cima de um tema pronto
 export function migrateTheme(s: any) {
-  if (s.theme && s.theme !== "custom" && !THEMES[s.theme]) s.theme = "neon";
+  if (s.theme && s.theme !== "custom" && !THEMES[s.theme]) s.theme = DEFAULT_THEME;
   const extra = s.accent || s.corners || typeof s.radius === "number";
   if (extra && s.theme !== "custom") {
-    const t = { ...(THEMES[s.theme] || THEMES.neon), ...DEFAULT_LOOK };
+    const t = { ...(THEMES[s.theme] || THEMES[DEFAULT_THEME]), ...DEFAULT_LOOK };
     if (s.accent) t.go = s.accent;
     if (s.corners) t.corners = s.corners;
     if (typeof s.radius === "number") t.radius = s.radius;
