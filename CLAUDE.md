@@ -27,7 +27,8 @@ resolução nativa até ~120 fps, servidor próprio (SFU) e atualização autom�
 | `app/ui/` | Interface React + Vite + Tailwind 4 + shadcn/Dice UI + Phosphor (build → `app/renderer-dist/`) |
 | `app/ui/src/core/` | Lógica sem tela: `conn` (WebSocket/login HMAC), `live` (transmitir, várias telas), `watch` (assistir, liga/desliga telas), `audio` (mixer), `session` (login, hospedar, seletor, atalho, update), `theme`, `settings`, `store` (zustand), `autotest` |
 | `app/ui/src/components/` | Telas; `components/ui/` são componentes do shadcn/Dice UI (copiados pelo CLI) |
-| `audio-helper/` | C# (.NET 8): `AudioHelper list` / `capture <pid>` — captura WASAPI por processo, PCM float32 48 kHz no stdout |
+| `engine/` | **Rust** (crate `windows`): gera o `AudioHelper.exe` usado pelo app. `list`/`watch`/`capture <pid>`/`cursor` (mesma linha de comando do antigo C#) e `video` (motor leve: DXGI → H.264 da placa → RTP para o mediasoup) |
+| `audio-helper/` | C# (.NET 8) antigo, substituído pelo `engine/` (fica de referência; não vai mais para o instalador) |
 | `server/server.js` | Servidor (Node + mediasoup): login, presença, SFU. O app embute uma cópia (`app/embedded-server.js`, gerada no build) |
 | `server/deploy/install.sh` | Instalação numa VPS Ubuntu (ver `GUIA-SERVIDOR.md`) |
 
@@ -37,8 +38,9 @@ npm run build:renderer          # copia o server.js e compila a interface (vite)
 npx tsc --noEmit -p tsconfig.json   # checar tipos (os erros em components/ui/ podem ser ignorados)
 ./node_modules/electron/dist/electron.exe . --profile=teste   # rodar em perfil separado
 ```
-- Helper de áudio: `cd audio-helper && dotnet publish -c Release -o ../app/resources/audio-helper`
-  (feche instâncias do app antes: o .exe fica travado).
+- Helper (Rust): `npm run build:engine` (em `app/`; precisa do `cargo` em `~/.cargo/bin`) compila o `engine/` e copia o
+  `AudioHelper.exe` para `app/resources/audio-helper` (feche instâncias do app antes: o .exe fica travado).
+  Testes: `cd engine && cargo test --release`.
 - O repositório é LF: Python no Windows reescreve o arquivo inteiro com CRLF (abrir com `newline=""` ou em binário).
 - Instalador: gerar no **C:** (o D: já ficou cheio):
   `npx electron-builder --win nsis --publish never "-c.directories.output=$(cygpath -w "$LOCALAPPDATA")\transmitada-build"`
@@ -62,6 +64,7 @@ antiga junto: ele precisa cair e não voltar), `appmix` (com um `host`: confere 
 mixer pela seta, mexe no volume e tira prints `mixer*`; log `APPMIX`; o som de quem assiste fica mudo no autotest; dá para
 juntar um `viewer` do app instalado antigo com `--mute-audio` para conferir que ele recebe a mixagem), `soundspack` (começa na
 tela inicial; "Baixar pacote" de `TRANSMITADA_SOUNDS_PACK_URL`; log `PACOTE`), `theater`, `picker`, `livepicker`, `settings`, `themeedit`, `home`, `fpsbench`, `hostserver`.
+- `TRANSMITADA_NATIVE=1` faz o `host`/`multihost`/`restart`/`alter` transmitir a tela principal pelo motor leve.
 - Com `TRANSMITADA_AUTOTEST` a janela abre centralizada no monitor principal (o usuário usa o outro enquanto testa).
 - `TRANSMITADA_SHOT=<pasta>` salva prints (`T.shot("nome")` no autotest). `TRANSMITADA_ANIM=1` abre uma janela de
   animação para medir fps. `TRANSMITADA_UPDATE_URL` aponta o atualizador para um feed de teste
@@ -228,3 +231,18 @@ tela inicial; "Baixar pacote" de `TRANSMITADA_SOUNDS_PACK_URL`; log `PACOTE`), `
   `artifactName` `Transmitada-Setup-X.exe` (o relançador da 1.3 espera o processo `Transmitada-Setup*` terminar antes de
   reabrir o app). Repositório continua `WilzoZiza/transmitada`. Códigos de tema saem `TRANSMIT-TEMA:` e os antigos
   `TRANSMITADA-TEMA:` ainda entram. Não renomear nada disso sem pensar na atualização de quem está na versão antiga.
+- Motor leve (Rust, beta, desligado por padrão: `settings.nativeEngine`, caixa "Motor leve (beta)" na qualidade): a
+  tela principal (`v0`) vai por `AudioHelper video` = DXGI Desktop Duplication → cursor desenhado por shader →
+  VideoProcessor BGRA→NV12 → MFT H.264 da placa (assíncrono, CBR, baixa latência, sem B-frames) → RTP (RFC 6184, MTU
+  1180, pacing) para um `PlainTransport` do mediasoup (pedido `plainProduce`, feature `plain` do servidor). Quem assiste
+  recebe por WebRTC normal. Só para **tela inteira**, com servidor no mesmo PC ou na rede local (RTP sem criptografia;
+  servidor remoto precisaria de porta UDP aberta + SRTP: não feito). Telas extras continuam pelo Chromium. Se o motor
+  falha ao começar ou cai, volta para o WebRTC com aviso. Medido (1080p60, RX 7600): o app transmitindo caiu de ~90% para
+  ~28% de um núcleo; buffer de quem assiste ~9 ms. Detalhes que não desfazer: filtrar NAL 9/12 (o filler do CBR da AMD
+  enchia o RTP), pacing nos quadros-chave (sem ele havia NACK/reenvio), SPS/PPS antes de cada quadro-chave, PLI/FIR pedem
+  quadro-chave e NACK reenvia (anel de pacotes). Monitor girado: o quadro da duplicação vem na orientação do painel e o
+  shader gira (`m.x` no cbuffer). Cursor escondido por jogo: o DXGI já diz `Visible=false`, sem seta fantasma (não
+  precisa do truque do `SetSystemCursor`). Resolução/orientação mudou → motor sai com `tela mudou: LxA` e a interface o
+  reinicia com o tamanho novo. stdin do motor: `key`, `kbps N`, `cursor 0|1`; stdout: `ready {...}` e `stats {...}`/s.
+- AudioHelper em Rust: mesmo protocolo do C#; exe de ~480 KB (antes 41 MB), `list` 0,12 s (antes 0,7 s), memória
+  ~10 MB por processo (antes ~50–60 MB). CRT estático (`engine/.cargo/config.toml`).
