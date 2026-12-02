@@ -56,6 +56,10 @@ export function mixTrack(): MediaStreamTrack {
   return audioDest!.stream.getAudioTracks()[0];
 }
 
+// Buracos no som (faltou PCM no meio do som e voltou logo): o autotest loga junto com as faixas dos apps
+let audioGaps = 0;
+export const takeAudioGaps = () => { const n = audioGaps; audioGaps = 0; return n; };
+
 // Picos por app (para os medidores do mixer)
 const buf = new Float32Array(1024);
 export function peaks(): Record<string, number> {
@@ -90,6 +94,7 @@ export async function syncCaptures() {
   for (const [key, { a, pid }] of want) {
     if (caps.has(key)) continue;
     const node = new AudioWorkletNode(audioCtx!, "pcm-player", { numberOfInputs: 0, outputChannelCount: [2] });
+    node.port.onmessage = () => { audioGaps++; };
     const gain = audioCtx!.createGain(); gain.gain.value = S().appVolume[a.exe] ?? 1;
     const analyser = audioCtx!.createAnalyser(); analyser.fftSize = 1024;
     let out = appOuts.get(a.exe);
@@ -104,7 +109,10 @@ export async function syncCaptures() {
   }
   if (pruneOuts() || changed) outsChanged?.();
 }
-export function stopAllCaptures() { T.stopAllAudio(); for (const c of caps.values()) c.node.disconnect(); caps.clear(); appOuts.clear(); }
+export function stopAllCaptures() {
+  T.stopAllAudio(); for (const c of caps.values()) c.node.disconnect(); caps.clear(); appOuts.clear();
+  audioCtx?.suspend();   // parado, o contexto continuava processando (~5% de um núcleo); o ensureAudio retoma
+}
 
 export async function setAppChecked(exe: string, on: boolean) {
   await saveSettings({ audioApps: { ...S().audioApps, [exe]: on } });

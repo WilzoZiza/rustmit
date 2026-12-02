@@ -11,6 +11,8 @@ class PcmPlayer extends AudioWorkletProcessor {
     this.port.onmessage = (e) => this.push(new Float32Array(e.data));
   }
   push(d) {
+    // o helper não manda silêncio: faltar som e voltar logo depois (< 150 ms) é um buraco no meio do som
+    if (this.dryAt != null) { if (currentFrame - this.dryAt < 48000 * 0.15) this.port.postMessage("gap"); this.dryAt = null; }
     for (let i = 0; i < d.length; i++) { this.buf[this.w] = d[i]; this.w = (this.w + 1) % this.size; }
     this.count = Math.min(this.size, this.count + d.length);
     if (this.count > this.max) { const drop = this.count - this.target; this.r = (this.r + drop) % this.size; this.count -= drop; }
@@ -19,7 +21,11 @@ class PcmPlayer extends AudioWorkletProcessor {
   process(_in, outputs) {
     const out = outputs[0]; const L = out[0], R = out[1] || out[0];
     const n = L.length;
-    if (!this.started || this.count < n * 2) { L.fill(0); R.fill(0); if (this.count < n * 2) this.started = false; return true; }
+    if (!this.started || this.count < n * 2) {
+      L.fill(0); R.fill(0);
+      if (this.count < n * 2) { if (this.started) this.dryAt = currentFrame; this.started = false; }
+      return true;
+    }
     for (let i = 0; i < n; i++) {
       L[i] = this.buf[this.r]; R[i] = this.buf[(this.r + 1) % this.size];
       this.r = (this.r + 2) % this.size;

@@ -475,14 +475,51 @@ async function iconFor(p) {
   iconCache.set(p, url);
   return url;
 }
-ipcMain.handle("audio:apps", () => new Promise((resolve) => {
-  execFile(helperExe(), ["list", "--self", String(process.pid)], { windowsHide: true, timeout: 10000, maxBuffer: 4 << 20 }, async (err, out) => {
-    if (err) { console.error("helper list", err.message); return resolve({ error: err.message, apps: [] }); }
-    let apps = []; try { apps = JSON.parse(out); } catch {}
-    for (const a of apps) a.icon = await iconFor(a.path);
-    resolve({ apps });
-  });
-}));
+const listOnce = () => new Promise((resolve) => {
+  execFile(helperExe(), ["list", "--self", String(process.pid)], { windowsHide: true, timeout: 10000, maxBuffer: 4 << 20 },
+    (err, out) => resolve(err ? { error: err.message } : { out }));
+});
+// A lista vem de um AudioHelper "watch" que fica aberto enquanto a interface pede (a cada 4 s ao transmitir) e
+// fecha 30 s depois do último pedido. Antes cada pedido abria um processo .NET novo (~0,35 s de CPU a cada 4 s).
+let appWatch = null;
+function watchedList() {
+  if (!appWatch) {
+    const proc = spawn(helperExe(), ["watch", "--self", String(process.pid)], { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+    const w = appWatch = { proc, last: null, waiters: [], buf: "", idle: null };
+    const done = () => { if (appWatch === w) appWatch = null; clearTimeout(w.idle); w.waiters.splice(0).forEach(f => f(null)); };
+    proc.stdout.setEncoding("utf8");
+    proc.stdout.on("data", (d) => {
+      w.buf += d;
+      for (let i; (i = w.buf.indexOf("\n")) >= 0;) {
+        const l = w.buf.slice(0, i).trim(); w.buf = w.buf.slice(i + 1);
+        if (l) { w.last = l; w.waiters.splice(0).forEach(f => f(l)); }
+      }
+    });
+    proc.stderr.on("data", d => console.log("[apps]", d.toString().trim()));
+    proc.on("error", (e) => { console.error("helper watch", e.message); done(); });
+    proc.on("exit", done);
+  }
+  const w = appWatch;
+  clearTimeout(w.idle);
+  w.idle = setTimeout(() => {
+    if (appWatch === w) appWatch = null;
+    try { w.proc.stdin.end(); } catch {}
+    setTimeout(() => { try { w.proc.kill(); } catch {} }, 1000);
+  }, 30000);
+  if (w.last) return Promise.resolve(w.last);
+  return new Promise((r) => { w.waiters.push(r); setTimeout(() => r(null), 8000); });
+}
+ipcMain.handle("audio:apps", async () => {
+  let out = await watchedList();
+  if (out == null) {   // o watch falhou ou demorou: uma consulta avulsa, como antes
+    const r = await listOnce();
+    if (r.error) { console.error("helper list", r.error); return { error: r.error, apps: [] }; }
+    out = r.out;
+  }
+  let apps = []; try { apps = JSON.parse(out); } catch {}
+  for (const a of apps) a.icon = await iconFor(a.path);
+  return { apps };
+});
 
 // Capturas ativas: key -> { proc }
 // Cada captura é um processo AudioHelper; o PCM vai para o renderer por um MessagePort.

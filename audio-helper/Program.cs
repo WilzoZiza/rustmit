@@ -3,9 +3,14 @@
 //   AudioHelper list [--self <pid>]
 //       Lista (JSON) os apps abertos e os que estão tocando som.
 //
+//   AudioHelper watch [--self <pid>]
+//       Igual ao list, mas fica aberto: confere a cada 2 s e escreve uma linha JSON só quando a lista muda
+//       (abrir um processo .NET a cada consulta custava ~0,35 s de CPU). Termina quando o stdin fecha.
+//
 //   AudioHelper capture <pid> [include|exclude]
 //       Captura o áudio do processo <pid> e de todos os filhos (include), ou de tudo MENOS
-//       ele (exclude). Escreve PCM float32, estéreo, 48 kHz, intercalado, no stdout.
+//       ele (exclude). Escreve PCM float32, estéreo, 48 kHz, intercalado, no stdout, em blocos de ~20 ms.
+//       Silêncio não é escrito (app aberto sem tocar nada não custa nada; quem lê toca zeros quando falta som).
 //       Termina quando o stdin fecha (o app pai morreu ou mandou parar).
 //
 //   AudioHelper cursor [--restore]
@@ -35,6 +40,7 @@ static class Program
         try
         {
             if (args.Length >= 1 && args[0] == "list") return Lister.Run(args);
+            if (args.Length >= 1 && args[0] == "watch") return Lister.Watch(args);
             if (args.Length >= 2 && args[0] == "capture")
             {
                 uint pid = uint.Parse(args[1]);
@@ -42,7 +48,7 @@ static class Program
                 return Capture.Run(pid, exclude);
             }
             if (args.Length >= 1 && args[0] == "cursor") return CursorGuard.Run(args.Length >= 2 && args[1] == "--restore");
-            Console.Error.WriteLine("uso: AudioHelper list | capture <pid> [include|exclude] | cursor [--restore]");
+            Console.Error.WriteLine("uso: AudioHelper list | watch | capture <pid> [include|exclude] | cursor [--restore]");
             return 2;
         }
         catch (Exception e)
@@ -60,11 +66,41 @@ static class Lister
 {
     record Proc(uint Pid, uint Parent, string Exe);
 
-    public static int Run(string[] args)
+    static uint SelfArg(string[] args)
     {
         uint self = 0;
         for (int i = 0; i < args.Length - 1; i++) if (args[i] == "--self") self = uint.Parse(args[i + 1]);
+        return self;
+    }
 
+    public static int Run(string[] args)
+    {
+        Console.WriteLine(Build(SelfArg(args)));
+        return 0;
+    }
+
+    public static int Watch(string[] args)
+    {
+        uint self = SelfArg(args);
+        var stop = new ManualResetEvent(false);
+        new Thread(() => { try { var s = Console.OpenStandardInput(); var b = new byte[64]; while (s.Read(b, 0, b.Length) > 0) { } } catch { } stop.Set(); }) { IsBackground = true }.Start();
+        string last = "";
+        do
+        {
+            string now;
+            try { now = Build(self); } catch (Exception e) { Console.Error.WriteLine("ERRO lista: " + e.Message); continue; }
+            if (now == last) continue;
+            last = now;
+            Console.Out.WriteLine(now); Console.Out.Flush();
+        } while (!stop.WaitOne(2000));
+        return 0;
+    }
+
+    // nome amigável (descrição do .exe) por caminho: ler a versão do arquivo a cada 2 s no watch seria desperdício
+    static readonly Dictionary<string, string> nameCache = new(StringComparer.OrdinalIgnoreCase);
+
+    static string Build(uint self)
+    {
         var procs = Snapshot();
         var byPid = procs.ToDictionary(p => p.Pid);
 
@@ -98,7 +134,7 @@ static class Lister
                     var sessions = dev.AudioSessionManager.Sessions;
                     for (int i = 0; i < sessions.Count; i++)
                     {
-                        var s = sessions[i];
+                        using var s = sessions[i];
                         uint pid = s.GetProcessID;
                         if (pid == 0) continue;
                         bool playing = s.State == NAudio.CoreAudioApi.Interfaces.AudioSessionState.AudioSessionStateActive;
@@ -106,6 +142,7 @@ static class Lister
                     }
                 }
                 catch { }
+                finally { dev.Dispose(); }   // no watch isto roda a cada 2 s: sem soltar, os objetos COM acumulam
             }
         }
         catch { }
@@ -138,8 +175,12 @@ static class Lister
             if (!groups.TryGetValue(p.Exe, out var g))
             {
                 string path = ImagePath(root) ?? ImagePath(pid) ?? "";
-                string name = Path.GetFileNameWithoutExtension(p.Exe);
-                try { var fi = FileVersionInfo.GetVersionInfo(path); if (!string.IsNullOrWhiteSpace(fi.FileDescription)) name = fi.FileDescription!.Trim(); } catch { }
+                if (!nameCache.TryGetValue(path + "|" + p.Exe, out var name))
+                {
+                    name = Path.GetFileNameWithoutExtension(p.Exe);
+                    try { var fi = FileVersionInfo.GetVersionInfo(path); if (!string.IsNullOrWhiteSpace(fi.FileDescription)) name = fi.FileDescription!.Trim(); } catch { }
+                    nameCache[path + "|" + p.Exe] = name;
+                }
                 g = new Dictionary<string, object> {
                     ["exe"] = p.Exe, ["path"] = path, ["name"] = name, ["title"] = "",
                     ["pids"] = new SortedSet<uint>(), ["audio"] = false, ["playing"] = false,
@@ -159,9 +200,7 @@ static class Lister
         var list = groups.Values
             .OrderByDescending(g => (bool)g["self"]).ThenByDescending(g => (bool)g["playing"]).ThenBy(g => (string)g["name"], StringComparer.CurrentCultureIgnoreCase)
             .Select(g => { g["pids"] = ((SortedSet<uint>)g["pids"]).ToArray(); return g; });
-        Console.OutputEncoding = Encoding.UTF8;
-        Console.WriteLine(JsonSerializer.Serialize(list));
-        return 0;
+        return JsonSerializer.Serialize(list);
     }
 
     static List<Proc> Snapshot()
@@ -250,7 +289,13 @@ static class Capture
         new Thread(() => { try { var s = Console.OpenStandardInput(); var b = new byte[64]; while (s.Read(b, 0, b.Length) > 0) { } } catch { } stop.Set(); }) { IsBackground = true }.Start();
 
         var stdout = Console.OpenStandardOutput();
+        // Junta ~20 ms antes de escrever (o Windows entrega pacotes de 10 ms: metade das mensagens até a interface)
+        // e não escreve silêncio: cada pedaço passa pelo processo principal e pela interface, e isso custava ~20% de
+        // um núcleo com 4 apps abertos, a maioria calada.
+        const int BATCH = 960 * 8;
         byte[] buf = new byte[48000 * 8];
+        int pending = 0;
+        void Flush() { if (pending > 0) { stdout.Write(buf, 0, pending); stdout.Flush(); pending = 0; } }
         client.Start();
         Console.Error.WriteLine($"capturando pid {pid} ({(exclude ? "exceto" : "somente")} árvore)");
         var handles = new WaitHandle[] { ev, stop };
@@ -266,18 +311,29 @@ static class Capture
                     if (next == 0) break;
                     cap.GetBuffer(out IntPtr data, out uint frames, out uint flags, out _, out _);
                     int bytes = (int)frames * 8;
-                    if (bytes > buf.Length) buf = new byte[bytes];
-                    if ((flags & AUDCLNT_BUFFERFLAGS_SILENT) != 0) Array.Clear(buf, 0, bytes);
-                    else Marshal.Copy(data, buf, 0, bytes);
+                    bool silent = (flags & AUDCLNT_BUFFERFLAGS_SILENT) != 0 || frames == 0;
+                    if (!silent)
+                    {
+                        if (pending + bytes > buf.Length) { Flush(); if (bytes > buf.Length) buf = new byte[bytes]; }
+                        Marshal.Copy(data, buf, pending, bytes);
+                        silent = IsZero(buf, pending, bytes);   // muitos apps mandam zeros em vez de marcar silêncio
+                        if (!silent) pending += bytes;
+                    }
                     cap.ReleaseBuffer(frames);
-                    stdout.Write(buf, 0, bytes);
+                    if (silent || pending >= BATCH) Flush();   // no silêncio, entrega na hora o que sobrou do som
                 }
-                stdout.Flush();
             }
         }
         catch (IOException) { /* pai fechou o pipe */ }
         client.Stop();
         return 0;
+    }
+
+    static bool IsZero(byte[] b, int off, int len)
+    {
+        var v = MemoryMarshal.Cast<byte, ulong>(b.AsSpan(off, len));
+        foreach (var x in v) if ((x & 0x7FFFFFFF7FFFFFFFUL) != 0) return false;   // dois floats por vez, -0.0 conta como zero
+        return true;
     }
 
     [StructLayout(LayoutKind.Sequential)]

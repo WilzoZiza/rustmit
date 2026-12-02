@@ -208,6 +208,14 @@ tela inicial; "Baixar pacote" de `TRANSMITADA_SOUNDS_PACK_URL`; log `PACOTE`), `
   pessoa × app, salvo em `settings.watchAppVol[apelido][exe]`. Apps desmarcados por quem transmite não viram faixa.
   `consume` é um de cada vez (fila no app `consumeQueued` e no servidor `v.lock`): faixas chegando em rajada consumiam o
   mesmo produtor duas vezes e o último "consume" apagava as telas. Captura de app que termina só fecha a faixa depois de 5 s.
+- Desempenho do áudio (1.4.1+): o `AudioHelper capture` junta ~20 ms por escrita e **não escreve silêncio** (pacote
+  marcado SILENT ou só zeros); o `pcm-worklet.js` toca zeros quando falta PCM. Cada pedaço passa pelo processo principal
+  e pela interface: antes, 4 apps calados custavam ~20% de um núcleo só no principal. A lista de apps vem de um
+  `AudioHelper watch` aberto (confere a cada 2 s, escreve só quando muda; fecha 30 s depois do último `audio:apps`) em
+  vez de um processo .NET por consulta (~0,35 s de CPU a cada 4 s). O `AudioContext` é suspenso no `stopAllCaptures`.
+  O autotest loga `buracos no som (10 s)` junto com as faixas dos apps (1 no começo da captura é normal; com som
+  contínuo deve dar 0). Medido (Ryzen 5 5600GT + RX 7600, 1080p60 H264 AMF): o resto do custo de quem transmite é o
+  caminho de vídeo do Chromium (captura DXGI → CPU → codificador; ~1 núcleo no processo da GPU + ~0,6 no renderer).
 - Nome (1.4.0+): o app aparece como **Transmit** (`NAME` no `main.js`, `productName`), mas por dentro continua
   **Transmitada** (`ID`): pasta de dados `%APPDATA%\Transmitada` (definida à mão: com o `productName` novo o Electron
   usaria `%APPDATA%\Transmit` e todo mundo perderia login/configurações), `executableName` = `Transmitada.exe`, entrada

@@ -5,7 +5,7 @@ import { conn } from "./conn";
 import { get, set, setLive, type Source } from "./store";
 import { S, saveSettings } from "./settings";
 import { playSound } from "./sounds";
-import { ensureAudio, refreshAudioApps, syncCaptures, stopAllCaptures, mixTrack, appOutputs, onAppOutputsChange } from "./audio";
+import { ensureAudio, refreshAudioApps, syncCaptures, stopAllCaptures, mixTrack, appOutputs, onAppOutputsChange, takeAudioGaps } from "./audio";
 
 export const MAX_SOURCES = 4;
 
@@ -354,7 +354,7 @@ async function liveStats() {
     for (const [exe, p] of L.appProds) {
       (await p.producer.getStats()).forEach((r: any) => { if (r.type === "outbound-rtp") sent.push(`${exe} ${Math.round((r.bytesSent || 0) / 1024)} KB`); });
     }
-    log("HOST faixas dos apps:", sent.join(" | ") || "nenhuma");
+    log("HOST faixas dos apps:", sent.join(" | ") || "nenhuma", "| buracos no som (10 s):", takeAudioGaps());
   }
   const key = `${st.width}x${st.height}`;
   if (key !== L.infoKey) { L.infoKey = key; conn.req("updateLive", { info: { width: st.width, height: st.height, fps: S().q.fps, codec: L.codec } }).catch(() => {}); }
