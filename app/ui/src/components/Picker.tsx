@@ -116,6 +116,7 @@ function AudioPicker() {
 
 function QualityPopover() {
   const q = useApp(s => s.settings.q);
+  const native = useApp(s => !!s.settings.nativeEngine);
   const setQ = (patch: any) => saveSettings({ q: { ...q, ...patch } });
   return (
     <Popover>
@@ -144,6 +145,10 @@ function QualityPopover() {
         </div>
         <Field label={`Bitrate de vídeo: ${q.br} Mbps`} className="mt-4"><Slider min={2} max={50} step={1} value={[q.br]} onValueChange={v => setQ({ br: v[0] })} /></Field>
         <Field label={`Bitrate de áudio: ${q.ab} kbps`} className="mt-4"><Slider min={64} max={510} step={32} value={[q.ab]} onValueChange={v => setQ({ ab: v[0] })} /></Field>
+        <label className="mt-4 flex cursor-pointer items-start gap-2 text-xs" data-slot="native-engine">
+          <Checkbox className="mt-0.5" checked={native} onCheckedChange={v => saveSettings({ nativeEngine: !!v })} />
+          <span><b>Motor leve (beta)</b><br /><span className="text-muted-foreground">A tela vai da placa de vídeo direto para o servidor, quase sem usar a CPU. Vale para a tela principal quando é um monitor inteiro e o servidor é o seu (ou da sua rede). Sempre em H.264; sem prévia da sua tela.</span></span>
+        </label>
       </PopoverContent>
     </Popover>
   );

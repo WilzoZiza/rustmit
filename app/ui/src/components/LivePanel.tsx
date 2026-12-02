@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Plus, SlidersHorizontal, StopCircle, X, ChartLineUp, DotsSixVertical, SpeakerSlash, Eye, FunnelSimple } from "@phosphor-icons/react";
+import { Plus, SlidersHorizontal, StopCircle, X, ChartLineUp, DotsSixVertical, SpeakerSlash, Eye, FunnelSimple, Lightning } from "@phosphor-icons/react";
 import { useApp, set } from "@/core/store";
 import { openPicker } from "@/core/session";
 import { stopLive, removeSource, MAX_SOURCES } from "@/core/live";
@@ -24,7 +24,12 @@ export function LivePanel() {
         <div className={cn("grid h-full gap-2", n === 2 && "grid-cols-2", n >= 3 && "grid-cols-2 grid-rows-2")}>
           {live.sources.map(s => (
             <div key={s.slot} className="chamfer relative min-h-0 overflow-hidden rounded-lg border bg-black">
-              <StreamVideo stream={s.stream} />
+              {s.native
+                ? <div className="flex size-full flex-col items-center justify-center gap-2 p-4 text-center text-sm text-muted-foreground" data-slot="native-preview">
+                    <Lightning size={22} weight="fill" className="text-primary" />
+                    <span><b className="text-foreground">Motor leve ligado</b><br />Sua tela vai direto da placa de vídeo para o servidor. Sem prévia aqui para não gastar nada.</span>
+                  </div>
+                : <StreamVideo stream={s.stream} />}
               {n > 1 && (
                 <div className="chamfer-sm glass absolute bottom-2 left-2 flex max-w-[calc(100%-16px)] items-center gap-1 rounded-md border py-0.5 pr-0.5 pl-2.5 text-xs">
                   <span className="truncate">{s.name}{s.main ? " (principal)" : ""}</span>

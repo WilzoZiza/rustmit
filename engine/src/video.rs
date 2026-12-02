@@ -295,8 +295,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
             s_changed = 0;
             s_enc_us = 0;
         }
-        // ---- espera curta: acorda para o próximo tique ou para buscar o que o codificador terminou
-        let wait = next.saturating_duration_since(Instant::now()).min(Duration::from_millis(1));
+        // ---- espera: com quadro no codificador, acorda a cada 1 ms para mandar assim que ficar pronto (~4 ms);
+        // sem nada pendente, dorme até o próximo tique (antes acordava 1000 vezes/s à toa)
+        let until_tick = next.saturating_duration_since(Instant::now());
+        let wait = if pending.is_empty() { until_tick } else { until_tick.min(Duration::from_millis(1)) };
         if !wait.is_zero() {
             std::thread::sleep(wait);
         }

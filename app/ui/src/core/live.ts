@@ -15,6 +15,8 @@ type AppProd = { slot: string; track: MediaStreamTrack; producer: any };
 export let L: null | {
   src: Source; track: MediaStreamTrack; liveId: string | null; device?: any; transport?: any; vProducer?: any; aProducer?: any;
   codec?: string; extras: Extra[]; appProds: Map<string, AppProd>; appliedQ: any; lastOut?: any; timers?: any[]; statN?: number; infoKey?: string | null;
+  /** motor leve: a tela principal vai pelo AudioHelper (Rust) em vez do WebRTC */
+  useNative?: boolean; nv?: Native | null;
 } = null;
 
 export async function captureVideo(src: Source) {
@@ -34,15 +36,16 @@ export async function captureVideo(src: Source) {
 function pushSources() {
   if (!L) return;
   setLive({ sources: [
-    { slot: "v0", id: L.src.id, name: L.src.name, stream: new MediaStream([L.track]), main: true },
+    { slot: "v0", id: L.src.id, name: L.src.name, stream: new MediaStream([L.track]), main: true, native: !!L.useNative },
     ...L.extras.map(x => ({ slot: x.slot, id: x.src.id, name: x.src.name, stream: new MediaStream([x.track]), main: false })),
   ], codec: L.codec });
 }
 
 export async function startLive(src: Source) {
   await ensureAudio();
-  const track = await captureVideo(src);
-  L = { src, track, liveId: null, extras: [], appProds: new Map(), appliedQ: { ...S().q } };
+  const native = await wantNative(src);
+  const track = native ? blankTrack() : await captureVideo(src);
+  L = { src, track, liveId: null, extras: [], appProds: new Map(), appliedQ: { ...S().q }, useNative: native, nv: null };
   set({ live: { liveId: null, sources: [], viewers: [], stats: "" } });
   pushSources();
   saveSettings({ lastSourceId: src.id });   // o atalho global reusa esta tela
@@ -69,8 +72,9 @@ export async function startLive(src: Source) {
 
 async function publish() {
   const q = S().q;
-  const st = L!.track.getSettings();
-  const r = await conn.req("startLive", { title: L!.src.name, info: { width: st.width, height: st.height, fps: q.fps, codec: q.codec.split("/")[1], appAudio: canAppAudio() } });
+  const ns = L!.useNative ? nativeSize(L!.src) : null;
+  const st = ns ? { width: ns.w, height: ns.h } : L!.track.getSettings();
+  const r = await conn.req("startLive", { title: L!.src.name, info: { width: st.width, height: st.height, fps: q.fps, codec: ns ? "H264" : q.codec.split("/")[1], appAudio: canAppAudio() } });
   L!.liveId = r.liveId; setLive({ liveId: r.liveId });
   const device = new Device();
   await device.load({ routerRtpCapabilities: r.rtpCapabilities });
@@ -166,6 +170,17 @@ async function keepResolution(sender: any, p = sender.getParameters()) {
 async function produceVideo() {
   const q = S().q;
   if (L!.vProducer) { L!.vProducer.close(); L!.vProducer = null; }
+  if (L!.useNative) {
+    try { await startNative(L!.src); pushSources(); return; }
+    catch (e: any) {
+      log("ERRO motor leve", e.message);
+      toast("Motor leve indisponível (" + e.message + "): usando o modo normal.", 6000, "error");
+      await stopNative();
+      L!.useNative = false;
+      const old = L!.track; L!.track = await captureVideo(L!.src); old.stop();
+      L!.track.onended = () => toast("A tela/janela capturada foi fechada.");
+    }
+  }
   const codec = pickCodec();
   L!.vProducer = await L!.transport.produce({
     track: L!.track, codec, appData: { slot: "v0", label: L!.src.name },
@@ -179,6 +194,80 @@ async function produceVideo() {
     log("degradação:", L!.vProducer.rtpSender.getParameters().degradationPreference);
   } catch (e: any) { log("ERRO degradação", e.message); }
   pushSources();
+}
+
+// ----- Motor leve (1.5+): a tela principal, quando é um monitor inteiro, vai do AudioHelper (Rust) direto para o
+// servidor: DXGI → cursor → NV12 → H.264 da placa → RTP para um PlainTransport (pedido "plainProduce"). Nada de
+// WebRTC no envio nem de quadros passando pela CPU. Quem assiste não percebe diferença (recebe pelo WebRTC).
+// Só com servidor que conhece "plain" e que está neste PC ou na rede local: a porta do PlainTransport é aleatória e
+// não passa por roteador. Se o motor falhar, volta sozinho para o caminho normal.
+type Native = { srcId: string; size: { w: number; h: number }; ready: any; stats: any; srv: any; stopping?: boolean };
+const canPlain = () => !!conn.me?.features?.includes?.("plain");
+const PRIVATE = /^(127\.|localhost$|::1$|\[::1\]$|192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/;
+function serverHost() { try { return new URL((conn as any).url).hostname; } catch { return ""; } }
+export async function wantNative(src: Source) {
+  if (!(S().nativeEngine || get().appInfo.autotestNative) || src.type !== "screen" || !canPlain() || !PRIVATE.test(serverHost())) return false;
+  try { return !!(await T.engineCan?.(src.id))?.ok; } catch { return false; }
+}
+// Tamanho de envio: "720p/1080p…" vale para o lado menor, como no caminho normal
+function nativeSize(src: Source) {
+  const q = S().q;
+  let w = src.width || 1920, h = src.height || 1080;
+  const short = Math.min(w, h);
+  if (q.res && short > q.res) { w = Math.round(w * q.res / short); h = Math.round(h * q.res / short); }
+  return { w: w & ~1, h: h & ~1 };
+}
+// Faixa vazia no lugar da captura (a prévia mostra um aviso; nada é capturado pelo Chromium)
+function blankTrack() {
+  const c = document.createElement("canvas"); c.width = c.height = 2;
+  return (c as any).captureStream(0).getVideoTracks()[0] as MediaStreamTrack;
+}
+let nativeWait: null | ((d: any) => void) = null;
+T.onEngineMsg?.(({ key, kind, data }: any) => {
+  if (key !== "v0" || !L?.nv) return;
+  if (kind === "ready") { L.nv.ready = data; nativeWait?.(data); nativeWait = null; }
+  else if (kind === "stats") L.nv.stats = data;
+});
+T.onEngineEnded?.(async ({ key, code, err }: any) => {
+  if (key !== "v0" || !L?.nv || L.nv.stopping) return;
+  if (nativeWait) { log("ERRO motor leve ao começar", code, err); nativeWait(null); nativeWait = null; return; }   // o startNative trata
+  log("ERRO motor leve parou", code, err);
+  toast("O motor leve parou (" + (err || "código " + code) + "). Voltando para o modo normal.", 7000, "error");
+  await fallbackToWebRTC();
+});
+async function startNative(src: Source) {
+  const q = S().q, size = nativeSize(src);
+  await stopNative();
+  const ssrc = (Math.random() * 2 ** 32) >>> 0;
+  const r = await conn.req("plainProduce", { slot: "v0", label: src.name, ssrc, payloadType: 102, profileLevelId: "640034" });
+  // mesmo PC/rede: manda para o endereço que já usamos para falar com o servidor
+  const host = PRIVATE.test(serverHost()) ? serverHost() : r.ip;
+  const nv: Native = { srcId: src.id, size, ready: null, stats: null, srv: null };
+  L!.nv = nv;
+  const ready = new Promise<any>(res => { nativeWait = res; setTimeout(() => res(null), 8000); });
+  await T.engineStart({ key: "v0", srcId: src.id, dest: `${host.includes(":") ? `[${host}]` : host}:${r.port}`, ssrc, pt: 102,
+    fps: q.fps, kbps: q.br * 1000, width: size.w, height: size.h });
+  const info = await ready;
+  nativeWait = null;
+  if (!info || L?.nv !== nv) throw new Error("o motor não começou");
+  L!.codec = "H264";
+  log("motor leve:", JSON.stringify(info));
+}
+async function stopNative() {
+  if (!L?.nv) return;
+  L.nv.stopping = true;
+  L.nv = null;
+  await T.engineStop?.("v0");
+}
+async function fallbackToWebRTC() {
+  if (!L) return;
+  await stopNative();
+  L.useNative = false;
+  try {
+    const old = L.track; L.track = await captureVideo(L.src); old?.stop();
+    L.track.onended = () => toast("A tela/janela capturada foi fechada.");
+    if (L.transport) await produceVideo();
+  } catch (e: any) { log("ERRO voltar ao modo normal", e.message); toast("A captura da tela falhou: " + e.message, 6000, "error"); }
 }
 
 async function produceExtra(x: Extra) {
@@ -237,7 +326,7 @@ export async function restartLive() {
 // captura nova a mostra de novo ("shown-arrow"). A antiga para antes, senão o Chromium reaproveita o capturador.
 let recapturing = false, again = "";
 export async function recaptureForCursor(why = "hidden") {
-  if (!L || !L.vProducer) return;
+  if (!L || (!L.vProducer && !L.nv)) return;
   if (recapturing) { again = why; return; }
   recapturing = true;
   const t0 = performance.now();
@@ -248,8 +337,11 @@ export async function recaptureForCursor(why = "hidden") {
     return track;
   };
   try {
-    L.track = await fresh(L.src, L.track, L.vProducer);
-    L.track.onended = () => toast("A tela/janela capturada foi fechada.");
+    // no motor leve a tela principal não precisa: o cursor escondido simplesmente não é desenhado
+    if (!L.nv) {
+      L.track = await fresh(L.src, L.track, L.vProducer);
+      L.track.onended = () => toast("A tela/janela capturada foi fechada.");
+    }
     for (const x of L.extras) {
       x.track = await fresh(x.src, x.track, x.producer);
       x.track.onended = () => { toast(`"${x.src.name}" foi fechada e saiu da transmissão.`); removeSource(x.slot); };
@@ -267,10 +359,28 @@ export async function recaptureForCursor(why = "hidden") {
 // Só recaptura a tela quando é preciso; o resto muda na hora.
 export async function changeSource(src: Source) {
   if (!L) return startLive(src);
-  if (!L.vProducer) { await stopLive(); return startLive(src); }   // transmissão pela metade: recomeça
+  if (!L.vProducer && !L.nv) { await stopLive(); return startLive(src); }   // transmissão pela metade: recomeça
   const q = S().q, prev = L.appliedQ || {};
   const changed: string[] = [];
-  if (src.id !== L.src.id || q.res !== prev.res || q.fps !== prev.fps) {
+  const native = await wantNative(src);
+  if (native || L.nv) {
+    const was = !!L.nv;
+    if (native && was && src.id === L.src.id && q.res === prev.res && q.fps === prev.fps) {
+      if (q.br !== prev.br) { await T.engineCmd("v0", `kbps ${q.br * 1000}`); changed.push(`${q.br} Mbps`); }
+    } else {
+      L.src = src; L.useNative = native;
+      if (native) {
+        if (L.vProducer) { try { L.vProducer.close(); } catch {} L.vProducer = null; }
+        const old = L.track; L.track = blankTrack(); old?.stop();
+      } else {
+        await stopNative();
+        const old = L.track; L.track = await captureVideo(src); old?.stop();
+        L.track.onended = () => toast("A tela/janela capturada foi fechada.");
+      }
+      await produceVideo();
+      changed.push(!native ? "motor leve desligado" : was ? "tela/qualidade (motor leve)" : "motor leve ligado");
+    }
+  } else if (src.id !== L.src.id || q.res !== prev.res || q.fps !== prev.fps) {
     const old = L.track;
     const track = await captureVideo(src);
     track.onended = () => toast("A tela/janela capturada foi fechada.");
@@ -284,7 +394,8 @@ export async function changeSource(src: Source) {
   L.src = src;
   saveSettings({ lastSourceId: src.id });
   (L.track as any).contentHint = q.hint;
-  if (L.codec !== pickCodec().mimeType.split("/")[1]) { await produceVideo(); changed.push("codec " + L.codec); }
+  if (L.nv) { /* motor leve: sempre H.264; o bitrate já foi acima */ }
+  else if (L.codec !== pickCodec().mimeType.split("/")[1]) { await produceVideo(); changed.push("codec " + L.codec); }
   else {
     try {
       const p = L.vProducer.rtpSender.getParameters();
@@ -323,6 +434,7 @@ export async function stopLive() {
   if (!L) return;
   if (L.liveId) playSound("voce-parou");   // só se chegou a ficar ao vivo
   L.timers?.forEach(clearInterval);
+  await stopNative();
   try { await conn.req("stopLive"); } catch {}
   try { L.transport?.close(); } catch {}
   L.track?.stop();
@@ -334,7 +446,37 @@ export async function stopLive() {
 
 conn.on("viewers", (list: any[]) => { if (get().live) setLive({ viewers: list }); });
 
+// Números do motor leve: os do próprio motor (por segundo) e, a cada 5 s, o que chega ao servidor
+async function nativeStats() {
+  const l = L!, n = l.nv!, s = n.stats, r = n.ready;
+  if (!s || !r) return;
+  l.statN = (l.statN || 0) + 1;
+  if (l.statN % 5 === 1) conn.req("plainStats", { slot: "v0" }).then(x => { if (l.nv === n) n.srv = x; }).catch(() => {});
+  const mon = String(r.monitor || "").split(",");
+  const text =
+    `Captura:  ${mon[2] || "?"}x${mon[3] || "?"} @ ${s.changed} fps reais (meta ${S().q.fps})\n` +
+    `Enviando: ${s.width}x${s.height} @ ${Math.round(s.fps)} fps\n` +
+    `Codec:    H264 (motor leve: ${r.encoder})\n` +
+    `Bitrate:  ${fmtBits(s.kbps * 1000)}` +
+    (n.srv ? `\nServidor: ${fmtBits(n.srv.bitrate)} · ${n.srv.packetsLost} perdidos` : "") +
+    (s.drops ? `\n⚠ Limitado por: placa de vídeo (${s.drops} quadros/s descartados)` : "");
+  setLive({ stats: text });
+  if (get().appInfo.autotest || l.statN % 15 === 1) log("HOST", text.replace(/\n/g, " | "));
+  if (get().appInfo.autotest && l.statN % 10 === 5) await logAppTracks();
+  const key = `${s.width}x${s.height}`;
+  if (key !== l.infoKey) { l.infoKey = key; conn.req("updateLive", { info: { width: s.width, height: s.height, fps: S().q.fps, codec: "H264" } }).catch(() => {}); }
+}
+async function logAppTracks() {
+  if (!L) return;
+  const sent: string[] = [];
+  for (const [exe, p] of L.appProds) {
+    (await p.producer.getStats()).forEach((r: any) => { if (r.type === "outbound-rtp") sent.push(`${exe} ${Math.round((r.bytesSent || 0) / 1024)} KB`); });
+  }
+  log("HOST faixas dos apps:", sent.join(" | ") || "nenhuma", "| buracos no som (10 s):", takeAudioGaps());
+}
+
 async function liveStats() {
+  if (L?.nv) return nativeStats();
   if (!L?.vProducer) return;
   const stats = await L.vProducer.getStats();
   let out: any = null, src: any = null;
@@ -357,13 +499,7 @@ async function liveStats() {
   setLive({ stats: text });
   L.statN = (L.statN || 0) + 1;
   if (get().appInfo.autotest || L.statN % 15 === 1) log("HOST", text.replace(/\n/g, " | "));
-  if (get().appInfo.autotest && L.statN % 10 === 5) {
-    const sent: string[] = [];
-    for (const [exe, p] of L.appProds) {
-      (await p.producer.getStats()).forEach((r: any) => { if (r.type === "outbound-rtp") sent.push(`${exe} ${Math.round((r.bytesSent || 0) / 1024)} KB`); });
-    }
-    log("HOST faixas dos apps:", sent.join(" | ") || "nenhuma", "| buracos no som (10 s):", takeAudioGaps());
-  }
+  if (get().appInfo.autotest && L.statN % 10 === 5) await logAppTracks();
   const key = `${st.width}x${st.height}`;
   if (key !== L.infoKey) { L.infoKey = key; conn.req("updateLive", { info: { width: st.width, height: st.height, fps: S().q.fps, codec: L.codec } }).catch(() => {}); }
 }

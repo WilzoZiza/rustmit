@@ -301,7 +301,8 @@ ipcMain.handle("settings:set", (_e, patch) => {
   for (const k of Object.keys(patch)) if (patch[k] === null) delete s[k];   // null apaga a chave
   writeSettings(s); if ("hideGameCursor" in patch) syncCursorGuard(); return s; });
 ipcMain.handle("app:info", () => ({ name: NAME, version: app.getVersion(), pid: process.pid, autotest: process.env.TRANSMITADA_AUTOTEST || "",
-  autotestServer: process.env.TRANSMITADA_SERVER || "", autotestPassword: process.env.TRANSMITADA_PASSWORD || "", autotestSrc: process.env.TRANSMITADA_SRC || "screen" }));
+  autotestServer: process.env.TRANSMITADA_SERVER || "", autotestPassword: process.env.TRANSMITADA_PASSWORD || "", autotestSrc: process.env.TRANSMITADA_SRC || "screen",
+  autotestNative: process.env.TRANSMITADA_NATIVE === "1" }));
 ipcMain.on("log", (_e, ...a) => console.log("[renderer]", ...a));
 ipcMain.handle("clipboard:write", (_e, text) => { clipboard.writeText(String(text)); return true; });
 
@@ -563,6 +564,56 @@ function stopAllCaptures() { for (const k of [...captures.keys()]) stopCapture(k
 ipcMain.handle("audio:stop", (_e, { key }) => { stopCapture(key); return true; });
 ipcMain.handle("audio:stopAll", () => { stopAllCaptures(); return true; });
 app.on("before-quit", stopAllCaptures);
+
+// ------------------------------------------------------------ Motor leve (vídeo nativo, Rust)
+// "AudioHelper video": captura o monitor com DXGI, codifica H.264 na placa e manda RTP direto para o servidor
+// (PlainTransport). A interface só pede o espaço no servidor (plainProduce) e manda aqui o destino.
+// Mensagens do motor: "ready {json}" e "stats {json}" no stdout; vão para a interface como engine:msg.
+const engines = new Map();   // chave (espaço "v0") → { proc }
+function monitorRect(srcId) {
+  const d = screen.getAllDisplays().find(x => String(x.id) === String(sourceDisplay.get(srcId)));
+  if (!d) return null;
+  const b = process.platform === "win32" ? screen.dipToScreenRect(null, d.bounds) : d.bounds;
+  return `${b.x},${b.y},${b.width},${b.height}`;
+}
+ipcMain.handle("engine:can", (_e, srcId) => ({ ok: fs.existsSync(helperExe()) && String(srcId).startsWith("screen:") && !!monitorRect(srcId) }));
+ipcMain.handle("engine:start", (_e, { key, srcId, dest, ssrc, pt, fps, kbps, width, height, cursor }) => {
+  stopEngine(key);
+  const rect = monitorRect(srcId);
+  if (!rect) throw new Error("monitor não encontrado para " + srcId);
+  const args = ["video", "--rect", rect, "--fps", String(fps), "--kbps", String(kbps), "--dest", dest, "--ssrc", String(ssrc >>> 0), "--pt", String(pt)];
+  if (width && height) args.push("--size", `${width}x${height}`);
+  if (cursor === false) args.push("--no-cursor");
+  const proc = spawn(helperExe(), args, { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+  const e = { proc, buf: "", err: "" };
+  engines.set(key, e);
+  console.log(`[motor ${key}]`, "ligando:", args.slice(1).join(" "));
+  proc.stdout.setEncoding("utf8");
+  proc.stdout.on("data", (d) => {
+    e.buf += d;
+    for (let i; (i = e.buf.indexOf("\n")) >= 0;) {
+      const l = e.buf.slice(0, i).trim(); e.buf = e.buf.slice(i + 1);
+      const sp = l.indexOf(" "); if (sp < 0) continue;
+      let data = null; try { data = JSON.parse(l.slice(sp + 1)); } catch { continue; }
+      win?.webContents.send("engine:msg", { key, kind: l.slice(0, sp), data });
+    }
+  });
+  proc.stderr.on("data", d => { const t = d.toString().trim(); e.err = (e.err + "\n" + t).slice(-600); console.log(`[motor ${key}]`, t); });
+  proc.on("error", (err) => { e.err += "\n" + err.message; });
+  proc.on("exit", (code) => {
+    if (engines.get(key) === e) { engines.delete(key); win?.webContents.send("engine:ended", { key, code, err: e.err.trim().split("\n").pop() || "" }); }
+  });
+  return true;
+});
+ipcMain.handle("engine:cmd", (_e, { key, line }) => { const e = engines.get(key); if (e) try { e.proc.stdin.write(line + "\n"); } catch {} return !!e; });
+function stopEngine(key) {
+  const e = engines.get(key); if (!e) return;
+  engines.delete(key);
+  try { e.proc.stdin.end(); } catch {}
+  setTimeout(() => { try { e.proc.kill(); } catch {} }, 1500);
+}
+ipcMain.handle("engine:stop", (_e, { key }) => { stopEngine(key); return true; });
+app.on("before-quit", () => { for (const k of [...engines.keys()]) stopEngine(k); });
 
 // ------------------------------------------------------------ Servidor hospedado neste PC
 // O servidor roda dentro do app. O UPnP abre as portas no roteador e o firewall do Windows

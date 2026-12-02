@@ -30,13 +30,19 @@ pub struct Dup {
     pub width: u32,
     pub height: u32,
     pub rect: RECT,
-    /// área de trabalho limpa (sem cursor) e o quadro final (com cursor)
+    /// área de trabalho limpa (sem cursor, na orientação do painel) e o quadro final (com cursor, como o usuário vê)
     desk: ID3D11Texture2D,
+    desk_srv: ID3D11ShaderResourceView,
+    desk_w: u32,
+    desk_h: u32,
+    /// DXGI_MODE_ROTATION: 1 normal, 2 = 90°, 3 = 180°, 4 = 270° (monitor girado no Windows)
+    rotation: i32,
     pub frame: ID3D11Texture2D,
     frame_rtv: ID3D11RenderTargetView,
     cursor: Cursor,
     pub draw_cursor: bool,
     pub lost: u32,
+    logged: bool,
 }
 
 struct Cursor {
@@ -56,12 +62,18 @@ struct Cursor {
     shape_buf: Vec<u8>,
 }
 
+// r = retângulo de destino (coordenadas de tela −1..1); m.x = rotação da amostra (0, 1 = 90°, 2 = 180°, 3 = 270°)
 const SHADER: &str = r#"
-cbuffer C : register(b0) { float4 r; };
+cbuffer C : register(b0) { float4 r; float4 m; };
 struct V { float4 p : SV_POSITION; float2 t : TEXCOORD0; };
 V vs(uint id : SV_VertexID) {
   float2 t = float2(id & 1, id >> 1);
-  V o; o.p = float4(lerp(r.x, r.z, t.x), lerp(r.y, r.w, t.y), 0, 1); o.t = t; return o;
+  V o; o.p = float4(lerp(r.x, r.z, t.x), lerp(r.y, r.w, t.y), 0, 1);
+  float2 u = t;
+  if (m.x > 0.5 && m.x < 1.5) u = float2(t.y, 1 - t.x);
+  else if (m.x > 1.5 && m.x < 2.5) u = float2(1 - t.x, 1 - t.y);
+  else if (m.x > 2.5) u = float2(1 - t.y, t.x);
+  o.t = u; return o;
 }
 Texture2D tx : register(t0); SamplerState sm : register(s0);
 float4 ps(V i) : SV_TARGET { return tx.Sample(sm, i.t); }
@@ -169,6 +181,8 @@ impl Dup {
                 Ok(t.unwrap())
             };
             let desk = mk(D3D11_BIND_SHADER_RESOURCE)?;
+            let mut desk_srv = None;
+            device.CreateShaderResourceView(&desk, None, Some(&mut desk_srv)).map_err(|e| e.to_string())?;
             let frame = mk(D3D11_BIND_FLAG(D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0))?;
             let mut rtv = None;
             device.CreateRenderTargetView(&frame, None, Some(&mut rtv)).map_err(|e| e.to_string())?;
@@ -185,11 +199,16 @@ impl Dup {
                 height,
                 rect,
                 desk,
+                desk_srv: desk_srv.unwrap(),
+                desk_w: width,
+                desk_h: height,
+                rotation: 1,
                 frame,
                 frame_rtv: rtv.unwrap(),
                 cursor,
                 draw_cursor: true,
                 lost: 0,
+                logged: false,
             };
             me.reopen()?;
             Ok(me)
@@ -204,7 +223,11 @@ impl Dup {
                 Ok(o5) => o5.DuplicateOutput1(&self.device, 0, &[DXGI_FORMAT_B8G8R8A8_UNORM]).or_else(|_| self.output.DuplicateOutput(&self.device)),
                 Err(_) => self.output.DuplicateOutput(&self.device),
             };
-            self.dup = Some(d.map_err(|e| format!("DuplicateOutput: {e}"))?);
+            let d = d.map_err(|e| format!("DuplicateOutput: {e}"))?;
+            let dd = d.GetDesc();
+            eprintln!("duplicação: {}x{} rotação {} (área de trabalho {}x{})", dd.ModeDesc.Width, dd.ModeDesc.Height, dd.Rotation.0, self.width, self.height);
+            self.rotation = dd.Rotation.0;
+            self.dup = Some(d);
         }
         Ok(())
     }
@@ -234,6 +257,16 @@ impl Dup {
             let mut changed = false;
             if info.LastPresentTime != 0 {
                 if let Some(tex) = res.as_ref().and_then(|r| r.cast::<ID3D11Texture2D>().ok()) {
+                    // monitor girado: o quadro vem na orientação do painel (ex.: 1920x1080 num monitor em pé)
+                    let mut d = D3D11_TEXTURE2D_DESC::default();
+                    tex.GetDesc(&mut d);
+                    if d.Width != self.desk_w || d.Height != self.desk_h {
+                        self.resize_desk(d.Width, d.Height)?;
+                    }
+                    if !self.logged {
+                        self.logged = true;
+                        eprintln!("quadro da duplicação: {}x{} formato {}", d.Width, d.Height, d.Format.0);
+                    }
                     self.ctx.CopyResource(&self.desk, &tex);
                     changed = true;
                 }
@@ -269,10 +302,42 @@ impl Dup {
         }
     }
 
-    /// Monta o quadro final: área de trabalho + cursor.
+    fn resize_desk(&mut self, w: u32, h: u32) -> Result<(), String> {
+        unsafe {
+            let d = D3D11_TEXTURE2D_DESC {
+                Width: w,
+                Height: h,
+                MipLevels: 1,
+                ArraySize: 1,
+                Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                Usage: D3D11_USAGE_DEFAULT,
+                BindFlags: D3D11_BIND_SHADER_RESOURCE.0 as u32,
+                ..Default::default()
+            };
+            let mut t = None;
+            self.device.CreateTexture2D(&d, None, Some(&mut t)).map_err(|e| format!("textura: {e}"))?;
+            let t = t.unwrap();
+            let mut v = None;
+            self.device.CreateShaderResourceView(&t, None, Some(&mut v)).map_err(|e| e.to_string())?;
+            self.desk = t;
+            self.desk_srv = v.unwrap();
+            self.desk_w = w;
+            self.desk_h = h;
+        }
+        Ok(())
+    }
+
+    /// Monta o quadro final: área de trabalho (girada se o monitor estiver girado) + cursor.
     pub fn compose(&mut self) {
         unsafe {
-            self.ctx.CopyResource(&self.frame, &self.desk);
+            if self.desk_w == self.width && self.desk_h == self.height && self.rotation <= 1 {
+                self.ctx.CopyResource(&self.frame, &self.desk);
+            } else {
+                // a rotação do Windows gira a imagem no sentido horário para o painel: aqui volta
+                let mode = match self.rotation { 2 => 1.0, 3 => 2.0, 4 => 3.0, _ => 0.0 };
+                self.cursor.quad(&self.ctx, &self.frame_rtv, &self.desk_srv, [-1.0, 1.0, 1.0, -1.0], mode, None, self.width as i32, self.height as i32);
+            }
             if self.draw_cursor {
                 self.cursor.draw(&self.ctx, &self.frame_rtv, self.width as i32, self.height as i32);
             }
@@ -290,7 +355,7 @@ impl Cursor {
             dev.CreateVertexShader(blob(&vsb), None, Some(&mut vs)).map_err(|e| e.to_string())?;
             dev.CreatePixelShader(blob(&psb), None, Some(&mut ps)).map_err(|e| e.to_string())?;
             let mut cb = None;
-            let bd = D3D11_BUFFER_DESC { ByteWidth: 16, Usage: D3D11_USAGE_DEFAULT, BindFlags: D3D11_BIND_CONSTANT_BUFFER.0 as u32, ..Default::default() };
+            let bd = D3D11_BUFFER_DESC { ByteWidth: 32, Usage: D3D11_USAGE_DEFAULT, BindFlags: D3D11_BIND_CONSTANT_BUFFER.0 as u32, ..Default::default() };
             dev.CreateBuffer(&bd, None, Some(&mut cb)).map_err(|e| e.to_string())?;
             let sd = D3D11_SAMPLER_DESC {
                 Filter: D3D11_FILTER_MIN_MAG_MIP_POINT,
@@ -400,7 +465,22 @@ impl Cursor {
         let ny = |y: i32| 1.0 - y as f32 / fh as f32 * 2.0;
         let r = [nx(self.x), ny(self.y), nx(self.x + self.w), ny(self.y + self.h)];
         unsafe {
-            ctx.UpdateSubresource(&self.cb, 0, None, r.as_ptr().cast(), 0, 0);
+            if let Some(c) = &self.color {
+                self.quad(ctx, rtv, c, r, 0.0, Some(&self.blend_alpha), fw, fh);
+            }
+            if let Some(x) = &self.xor {
+                self.quad(ctx, rtv, x, r, 0.0, Some(&self.blend_xor), fw, fh);
+            }
+        }
+    }
+
+    /// Desenha uma textura num retângulo do quadro (sem mistura = copia; com rotação para monitor girado)
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn quad(&self, ctx: &ID3D11DeviceContext, rtv: &ID3D11RenderTargetView, srv: &ID3D11ShaderResourceView, r: [f32; 4], mode: f32,
+                   blend: Option<&ID3D11BlendState>, fw: i32, fh: i32) {
+        let cb = [r[0], r[1], r[2], r[3], mode, 0.0, 0.0, 0.0];
+        unsafe {
+            ctx.UpdateSubresource(&self.cb, 0, None, cb.as_ptr().cast(), 0, 0);
             let vp = D3D11_VIEWPORT { TopLeftX: 0.0, TopLeftY: 0.0, Width: fw as f32, Height: fh as f32, MinDepth: 0.0, MaxDepth: 1.0 };
             ctx.RSSetViewports(Some(&[vp]));
             ctx.OMSetRenderTargets(Some(&[Some(rtv.clone())]), None);
@@ -410,14 +490,12 @@ impl Cursor {
             ctx.VSSetConstantBuffers(0, Some(&[Some(self.cb.clone())]));
             ctx.PSSetShader(&self.ps, None);
             ctx.PSSetSamplers(0, Some(&[Some(self.sampler.clone())]));
-            ctx.PSSetShaderResources(0, Some(&[self.color.clone()]));
-            ctx.OMSetBlendState(&self.blend_alpha, None, 0xffff_ffff);
-            ctx.Draw(4, 0);
-            if let Some(x) = &self.xor {
-                ctx.PSSetShaderResources(0, Some(&[Some(x.clone())]));
-                ctx.OMSetBlendState(&self.blend_xor, None, 0xffff_ffff);
-                ctx.Draw(4, 0);
+            ctx.PSSetShaderResources(0, Some(&[Some(srv.clone())]));
+            match blend {
+                Some(b) => ctx.OMSetBlendState(b, None, 0xffff_ffff),
+                None => ctx.OMSetBlendState(None, None, 0xffff_ffff),
             }
+            ctx.Draw(4, 0);
             ctx.PSSetShaderResources(0, Some(&[None]));
             ctx.OMSetRenderTargets(None, None);
         }
