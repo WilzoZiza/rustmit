@@ -2,8 +2,11 @@
 
 **⬇ [Baixar o Rustmit para Windows](https://github.com/WilzoZiza/rustmit/releases/latest/download/Rustmit-Setup.exe)**: depois de instalado, o app se atualiza sozinho.
 
-O Rustmit é o [Transmit](https://github.com/WilzoZiza/transmitada) com um **motor em Rust**: a sua tela vai da placa de
-vídeo direto para o servidor, quase sem usar o processador. É um app separado: dá para ter os dois instalados, e quem
+<img src="app/build/icon.png" width="96" align="right" />
+
+**O Rustmit existe para ter melhor desempenho.** É o [Transmit](https://github.com/WilzoZiza/transmitada) com um
+**motor em Rust**: a sua tela vai da placa de vídeo direto para o servidor, quase sem usar o processador, e sobra mais
+PC para o jogo. É um app separado: dá para ter os dois instalados, e quem
 usa o Rustmit assiste e é assistido normalmente por quem usa o Transmit (mesmo servidor, mesmo convite).
 
 Na primeira vez que abre, o Rustmit copia o seu login, as configurações e os sons do Transmit (se ele estiver
