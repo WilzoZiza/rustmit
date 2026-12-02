@@ -1,7 +1,7 @@
 {
-  "name": "transmitada",
-  "productName": "Transmit",
-  "version": "1.4.1",
+  "name": "rustmit",
+  "productName": "Rustmit",
+  "version": "1.0.0",
   "private": true,
   "description": "Transmissão de tela em alta qualidade com áudio por aplicativo.",
   "main": "main.js",
@@ -51,9 +51,9 @@
     "vite": "^7.3.8"
   },
   "build": {
-    "appId": "br.transmitada.app",
-    "productName": "Transmit",
-    "executableName": "Transmitada",
+    "appId": "br.rustmit.app",
+    "productName": "Rustmit",
+    "executableName": "Rustmit",
     "files": [
       "build/icon.png",
       "build/icon.ico",
@@ -82,7 +82,7 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": "always",
       "createStartMenuShortcut": true,
-      "shortcutName": "Transmit",
+      "shortcutName": "Rustmit",
       "runAfterFinish": true,
       "installerLanguages": [
         "pt_BR"
@@ -90,7 +90,7 @@
       "language": "1046",
       "multiLanguageInstaller": false,
       "deleteAppDataOnUninstall": false,
-      "artifactName": "Transmitada-Setup-${version}.${ext}",
+      "artifactName": "Rustmit-Setup-${version}.${ext}",
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico"
     },
@@ -101,7 +101,7 @@
       {
         "provider": "github",
         "owner": "WilzoZiza",
-        "repo": "transmitada",
+        "repo": "rustmit",
         "releaseType": "release"
       }
     ]

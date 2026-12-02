@@ -206,7 +206,7 @@ const canPlain = () => !!conn.me?.features?.includes?.("plain");
 const PRIVATE = /^(127\.|localhost$|::1$|\[::1\]$|192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/;
 function serverHost() { try { return new URL((conn as any).url).hostname; } catch { return ""; } }
 export async function wantNative(src: Source) {
-  if (!(S().nativeEngine || get().appInfo.autotestNative) || src.type !== "screen" || !canPlain() || !PRIVATE.test(serverHost())) return false;
+  if (!(S().nativeEngine !== false || get().appInfo.autotestNative) || src.type !== "screen" || !canPlain() || !PRIVATE.test(serverHost())) return false;
   try { return !!(await T.engineCan?.(src.id))?.ok; } catch { return false; }
 }
 // Tamanho de envio: "720p/1080p…" vale para o lado menor, como no caminho normal

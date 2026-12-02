@@ -1,4 +1,4 @@
-// Transmit (antigo Transmitada) — processo principal (Electron)
+// Rustmit (Transmit com motor em Rust) — processo principal (Electron)
 "use strict";
 const { app, BrowserWindow, ipcMain, desktopCapturer, screen, MessageChannelMain, Menu, shell, clipboard, session, globalShortcut, Notification, Tray, nativeImage, dialog, net } = require("electron");
 const { readZip, writeZip } = require("./zip");
@@ -7,18 +7,44 @@ const fs = require("fs");
 const { spawn, execFile } = require("child_process");
 const os = require("os");
 
-const NAME = "Transmit";        // nome que aparece (até a 1.3 era "Transmitada")
-// Nome interno, que NÃO muda com o nome do app: pasta de dados (%APPDATA%\Transmitada), .exe, entrada de
-// inicialização do Windows, regras do firewall e o nome do instalador (o relançador das versões antigas procura por ele)
-const ID = "Transmitada";
-const APP_ID = "br.transmitada.app";
+// Rustmit é um app separado do Transmit (dá para ter os dois instalados): nome, pasta de dados (%APPDATA%\Rustmit),
+// .exe, entrada de inicialização do Windows, regras do firewall, instalador e atualizador próprios.
+const NAME = "Rustmit";
+const ID = "Rustmit";
+const APP_ID = "br.rustmit.app";
 const DEFAULT_PORT = 7000, DEFAULT_RTC = 40000;
-const REPO_URL = "https://github.com/WilzoZiza/transmitada";   // instalador, versões e novidades
+const GH_OWNER = "WilzoZiza", GH_REPO = "rustmit";
+const REPO_URL = `https://github.com/${GH_OWNER}/${GH_REPO}`;   // instalador, versões e novidades
+// Pasta de dados do Transmit: na primeira vez o Rustmit copia login, configurações e sons de lá
+const TRANSMIT_ID = "Transmitada";
 
 // Perfis separados (permite abrir 2 instâncias para teste: --profile=teste)
 const profileArg = process.argv.find(a => a.startsWith("--profile="));
 app.setPath("userData", path.join(app.getPath("appData"), profileArg ? ID + "-" + profileArg.split("=")[1] : ID));
 if (!profileArg && !app.requestSingleInstanceLock()) app.quit();
+
+// Primeira vez (pasta do Rustmit sem settings.json): copia uma vez o settings.json e os sons do Transmit.
+// Depois cada app segue o seu. Perfil de teste copia do perfil de mesmo nome do Transmit (TRANSMITADA_COPY_FROM troca).
+let copiedFromTransmit = "";
+function copyFromTransmit() {
+  const dst = app.getPath("userData");
+  if (fs.existsSync(path.join(dst, "settings.json"))) return;
+  const src = process.env.TRANSMITADA_COPY_FROM ||
+    path.join(app.getPath("appData"), profileArg ? TRANSMIT_ID + "-" + profileArg.split("=")[1] : TRANSMIT_ID);
+  try {
+    const sf = path.join(src, "settings.json");
+    if (!fs.existsSync(sf)) return;
+    const s = JSON.parse(fs.readFileSync(sf, "utf8"));
+    for (const k of ["updateNotes", "currentNotes", "notesSeen"]) delete s[k];   // são da versão do Transmit
+    s.lastVersion = app.getVersion();   // sem o aviso "Atualizado para a versão…"
+    fs.mkdirSync(dst, { recursive: true });
+    const sons = path.join(src, "sons");
+    if (fs.existsSync(sons)) fs.cpSync(sons, path.join(dst, "sons"), { recursive: true });
+    fs.writeFileSync(path.join(dst, "settings.json"), JSON.stringify(s, null, 2));
+    copiedFromTransmit = src;
+  } catch (e) { copiedFromTransmit = "erro: " + e.message; }
+}
+if (profileArg || app.hasSingleInstanceLock()) copyFromTransmit();
 
 // Qualidade máxima de captura/codificação
 // TRANSMITADA_FEATURES / TRANSMITADA_DISABLE_FEATURES: liga/desliga recursos do Chromium (testes de captura)
@@ -36,11 +62,11 @@ const SETTINGS_FILE = () => path.join(app.getPath("userData"), "settings.json");
 function readSettings() { try { return JSON.parse(fs.readFileSync(SETTINGS_FILE(), "utf8")); } catch { return {}; } }
 function writeSettings(s) { fs.mkdirSync(path.dirname(SETTINGS_FILE()), { recursive: true }); fs.writeFileSync(SETTINGS_FILE(), JSON.stringify(s, null, 2)); }
 
-// Log em arquivo (%APPDATA%\Transmitada\transmitada.log) para diagnosticar problemas
+// Log em arquivo (%APPDATA%\Rustmit\rustmit.log) para diagnosticar problemas
 let logStream = null;
 function setupFileLog() {
   try {
-    const f = path.join(app.getPath("userData"), "transmitada.log");
+    const f = path.join(app.getPath("userData"), ID.toLowerCase() + ".log");
     fs.mkdirSync(path.dirname(f), { recursive: true });
     if (fs.existsSync(f) && fs.statSync(f).size > 2 * 1024 * 1024) fs.renameSync(f, f + ".old");
     logStream = fs.createWriteStream(f, { flags: "a" });
@@ -52,6 +78,7 @@ function setupFileLog() {
       };
     }
     console.log(`==== ${NAME} ${app.getVersion()} iniciado (Electron ${process.versions.electron}, ${os.release()})`);
+    if (copiedFromTransmit) console.log(`[dados] primeira vez: copiados do Transmit (${copiedFromTransmit.startsWith("erro") ? copiedFromTransmit : path.basename(copiedFromTransmit)})`);
   } catch {}
 }
 setupFileLog();
@@ -307,7 +334,7 @@ ipcMain.on("log", (_e, ...a) => console.log("[renderer]", ...a));
 ipcMain.handle("clipboard:write", (_e, text) => { clipboard.writeText(String(text)); return true; });
 
 // ------------------------------------------------------------ Sons próprios
-// Um arquivo em %APPDATA%\Transmitada\sons com o nome de um som (ex.: entrou.wav) substitui o som que vem no app.
+// Um arquivo em %APPDATA%\Rustmit\sons com o nome de um som (ex.: entrou.wav) substitui o som que vem no app.
 // Ficam só neste PC: nunca vão para o instalador nem para o git.
 const SOUND_NAMES = ["alguem-transmitindo", "voce-transmitindo", "voce-parou", "entrou", "saiu", "atualizacao"];
 const SOUND_EXTS = ["wav", "mp3", "ogg", "opus", "flac", "m4a"];
@@ -325,7 +352,7 @@ ipcMain.handle("sounds:get", (_e, name) => {
   return null;
 });
 const soundsReadme = () => [   // reescrito a cada vez: a lista cresce quando entra som novo
-  "Sons próprios do Transmit",
+  `Sons próprios do ${NAME}`,
   "",
   "Coloque aqui um arquivo com um destes nomes para trocar o som que vem no app",
   "(.wav, .mp3, .ogg, .opus, .flac ou .m4a, até 8 MB):",
@@ -369,7 +396,7 @@ ipcMain.handle("sounds:export", async () => {
   let file = testZip(true);
   if (!file) {
     const r = await dialog.showSaveDialog(win, { title: "Exportar sons", buttonLabel: "Exportar",
-      defaultPath: path.join(app.getPath("downloads"), "Sons do Transmit.zip"), filters: [{ name: "Arquivo .zip", extensions: ["zip"] }] });
+      defaultPath: path.join(app.getPath("downloads"), `Sons do ${NAME}.zip`), filters: [{ name: "Arquivo .zip", extensions: ["zip"] }] });
     if (r.canceled || !r.filePath) return { ok: false, canceled: true };
     file = r.filePath;
   }
@@ -381,7 +408,7 @@ ipcMain.handle("sounds:export", async () => {
   console.log(`[som] exportados ${own.length} som(ns)`);
   return { ok: true, count: own.length, file };
 });
-// Troca os sons próprios pelos que estiverem no .zip (só os que têm nome de som do Transmitada)
+// Troca os sons próprios pelos que estiverem no .zip (só os que têm nome de som do app)
 function importSoundsZip(buf) {
   const found = new Map();   // nome do som -> { ext, entry }
   for (const e of readZip(buf)) {
@@ -392,7 +419,7 @@ function importSoundsZip(buf) {
     if (!SOUND_NAMES.includes(name) || !SOUND_EXTS.includes(ext) || !e.size || e.size > MAX_SOUND || found.has(name)) continue;
     found.set(name, { ext, entry: e });
   }
-  if (!found.size) return { ok: false, error: "Esse .zip não tem nenhum som do Transmit (os nomes estão no LEIA-ME da pasta de sons)." };
+  if (!found.size) return { ok: false, error: `Esse .zip não tem nenhum som do ${NAME} (os nomes estão no LEIA-ME da pasta de sons).` };
   const data = [...found].map(([name, { ext, entry }]) => ({ name, ext, buf: entry.read() }));   // lê tudo antes de trocar algum
   fs.mkdirSync(SOUNDS_DIR(), { recursive: true });
   for (const { name, ext, buf } of data) {
@@ -453,7 +480,7 @@ ipcMain.handle("capture:sources", async () => {
   const displays = screen.getAllDisplays();
   for (const s of sources) if (s.display_id) sourceDisplay.set(s.id, s.display_id);
   return sources
-    .filter(s => !s.name.startsWith("Transmit"))   // a própria janela (Transmit/Transmitada)
+    .filter(s => !s.name.startsWith(NAME))   // a própria janela
     .map(s => {
       const d = s.display_id ? displays.find(x => String(x.id) === String(s.display_id)) : null;
       return {
@@ -644,7 +671,7 @@ function ps(script, elevated) {
   });
 }
 function hostPorts(port, rtcPort) { return [["TCP", port], ["TCP", rtcPort], ["UDP", rtcPort]]; }
-// Testa se as portas estão livres NESTE PC antes de mexer no roteador. Se outro Transmitada (ou outro programa) já
+// Testa se as portas estão livres NESTE PC antes de mexer no roteador. Se outro Transmit/Rustmit (ou outro programa) já
 // usa as portas, abrir/fechar o mapeamento no roteador derruba quem está conectado no servidor que já existe.
 function portBusy(proto, port, host) {
   return new Promise(resolve => {
@@ -714,7 +741,7 @@ async function startHosting({ password, port = +process.env.TRANSMITADA_HOST_POR
   const busy = await busyPorts(port, rtcPort);
   if (busy.length) {
     console.log("[servidor] portas ocupadas neste PC:", busy.join(", "), "| roteador não foi mexido");
-    throw new Error(`as portas ${busy.join(", ")} já estão em uso neste PC. Provavelmente o Transmit já está hospedando ` +
+    throw new Error(`as portas ${busy.join(", ")} já estão em uso neste PC. Provavelmente o Transmit ou o Rustmit já está hospedando ` +
       `(talvez escondido na bandeja) ou outro programa usa essas portas. Para entrar no servidor que já está ligado, use ` +
       `"Entrar" com o servidor 127.0.0.1:${port}.`);
   }
@@ -845,7 +872,6 @@ const { autoUpdater } = require("electron-updater");
 // por alguns minutos (logo depois da 1.3.2 sair, ainda respondia 1.3.1 e "Procurar atualização" não achava nada).
 // O redirecionamento de releases/latest/download/latest.yml vem sem cache: pega a versão por ele e, se falhar,
 // volta ao jeito normal. O resto (blockmap, notas de todas as versões) continua sendo do GitHubProvider.
-const GH_OWNER = "WilzoZiza", GH_REPO = "transmitada";
 const { GitHubProvider } = require("electron-updater/out/providers/GitHubProvider");
 class FreshGitHubProvider extends GitHubProvider {
   async getLatestTagName(cancellationToken) {
@@ -879,7 +905,7 @@ function setupUpdater() {
     // Teste sem empacotar (electron.exe .): config do atualizador no perfil de teste, com cache separado do
     // app instalado (senão o instalador de teste iria para a fila do app de verdade). Nunca instala nada.
     const cfg = path.join(app.getPath("userData"), "dev-app-update.yml");
-    fs.writeFileSync(cfg, `provider: generic\nurl: ${testFeed}\nupdaterCacheDirName: transmitada-updater-teste\n`);
+    fs.writeFileSync(cfg, `provider: generic\nurl: ${testFeed}\nupdaterCacheDirName: rustmit-updater-teste\n`);
     autoUpdater.forceDevUpdateConfig = true;
     autoUpdater.updateConfigPath = cfg;
   }
@@ -995,14 +1021,14 @@ async function installUpdate() {
   stopAllCaptures();
   if (!app.isPackaged) { console.log(`[update] teste (app não empacotado): instalação de ${updateState.version} simulada, nada foi instalado`); return true; }
   // O instalador com assistente, em modo silencioso, instala mas nem sempre reabre o app.
-  // Um "relançador" invisível espera o app fechar e o instalador terminar, e então abre o Transmitada
+  // Um "relançador" invisível espera o app fechar e o instalador terminar, e então abre o app
   // (se ele já tiver sido aberto, o bloqueio de instância única evita duas janelas).
   try {
     const exe = process.execPath.replace(/'/g, "''");
     const script = `$app = ${process.pid}; ` +
       `while (Get-Process -Id $app -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 500 }; ` +
       `Start-Sleep 2; $t = 0; ` +
-      `while ((Get-Process | Where-Object { $_.ProcessName -like 'Transmitada-Setup*' -or $_.ProcessName -like 'Un_*' }) -and $t -lt 240) { Start-Sleep 1; $t++ }; ` +
+      `while ((Get-Process | Where-Object { $_.ProcessName -like '${ID}-Setup*' -or $_.ProcessName -like 'Un_*' }) -and $t -lt 240) { Start-Sleep 1; $t++ }; ` +
       `Start-Sleep 2; ` +
       `if (-not (Get-Process -Name '${ID}' -ErrorAction SilentlyContinue)) { Start-Process -FilePath '${exe}' }`;
     spawn("powershell.exe", ["-NoProfile", "-WindowStyle", "Hidden", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")],
@@ -1043,7 +1069,7 @@ async function getCurrentNotes() {
   if (currentNotes !== undefined) return currentNotes;
   const saved = [s.updateNotes, s.currentNotes].find(n => n && n.version === v && Array.isArray(n.list));
   if (saved) return (currentNotes = { version: v, list: saved.list.filter(x => verNum(x.version) <= verNum(v)) });
-  const url = process.env.TRANSMITADA_NOTES_URL || (app.isPackaged ? `https://api.github.com/repos/WilzoZiza/transmitada/releases/tags/v${v}` : "");
+  const url = process.env.TRANSMITADA_NOTES_URL || (app.isPackaged ? `https://api.github.com/repos/${GH_OWNER}/${GH_REPO}/releases/tags/v${v}` : "");
   if (!url) return (currentNotes = null);
   try {
     const r = await fetch(url, { headers: { accept: "application/vnd.github+json" }, signal: AbortSignal.timeout(8000) });

@@ -1,5 +1,5 @@
 // Sons de aviso: poucos e curtos. Os padrão ficam em public/sons; um arquivo com o mesmo nome em
-// %APPDATA%\Transmitada\sons (pasta "sons próprios") substitui o padrão, sem reiniciar o app.
+// %APPDATA%\Rustmit\sons (pasta "sons próprios") substitui o padrão, sem reiniciar o app.
 import { T, log } from "./util";
 import { S } from "./settings";
 import { get, type LiveItem, type User } from "./store";

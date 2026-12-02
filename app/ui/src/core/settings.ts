@@ -1,4 +1,4 @@
-// Configurações salvas em %APPDATA%\Transmitada\settings.json (via processo principal)
+// Configurações salvas em %APPDATA%\Rustmit\settings.json (via processo principal)
 import { T } from "./util";
 import { get, set } from "./store";
 import { THEMES, migrateTheme, currentTheme, applyAppearance } from "./theme";

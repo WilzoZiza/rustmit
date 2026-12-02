@@ -1,68 +1,60 @@
-# Transmit
+# Rustmit
 
-*(até a versão 1.3 se chamava Transmitada)*
+**⬇ [Baixar o Rustmit para Windows](https://github.com/WilzoZiza/rustmit/releases/latest/download/Rustmit-Setup.exe)**: depois de instalado, o app se atualiza sozinho.
 
-**⬇ [Baixar o Transmit para Windows](https://github.com/WilzoZiza/transmitada/releases/latest/download/Transmit-Setup.exe)**: depois de instalado, o app se atualiza sozinho.
+O Rustmit é o [Transmit](https://github.com/WilzoZiza/transmitada) com um **motor em Rust**: a sua tela vai da placa de
+vídeo direto para o servidor, quase sem usar o processador. É um app separado: dá para ter os dois instalados, e quem
+usa o Rustmit assiste e é assistido normalmente por quem usa o Transmit (mesmo servidor, mesmo convite).
 
-Transmita a tela do seu PC para os amigos, em alta qualidade, sem depender do Discord.
+Na primeira vez que abre, o Rustmit copia o seu login, as configurações e os sons do Transmit (se ele estiver
+instalado). Depois disso cada app segue o seu.
 
-## O que ele faz
+## O que muda em relação ao Transmit
+- **Motor leve, ligado por padrão**: a tela principal sai da placa de vídeo (DXGI → H.264 da placa → servidor), sem
+  passar pelo Chromium. Medido em 1080p60: o app transmitindo caiu de ~90% para ~28% de um núcleo do processador, e o
+  atraso de quem assiste ficou menor.
+- Vale quando você transmite **um monitor inteiro** e o servidor é **o seu PC ou um PC da sua rede**. Numa janela, nas
+  telas extras ou num servidor de fora, o Rustmit usa o caminho normal do Transmit sozinho. Se o motor falhar, ele
+  também volta para o caminho normal e avisa. Dá para desligar em *Qualidade → Motor leve*.
+- **Som de cada app mais leve**: o ajudante de áudio foi reescrito em Rust (de 41 MB para menos de 1 MB, abre mais
+  rápido e usa bem menos memória).
+- Testado com placa AMD. Placas NVIDIA e Intel devem funcionar (usam o codificador H.264 do Windows), mas ainda não
+  foram testadas.
+
+## O que ele faz (igual ao Transmit)
 - **Imagem boa de verdade**: na resolução do seu monitor e a até **120 fps**, usando a placa de vídeo.
 - **Até 4 telas ou janelas** na mesma transmissão.
 - **Som só dos apps que você escolher**: o Discord fica de fora e cada app tem o próprio volume. Não usa microfone.
-- **Mixer de quem assiste**: cada um ajusta o volume de cada app que você está transmitindo (o jogo mais alto, a
-  música do navegador mais baixa…), só para si, pela setinha ao lado do volume.
+- **Mixer de quem assiste**: cada um ajusta o volume de cada app que você está transmitindo, só para si.
 - **Assistir várias pessoas ao mesmo tempo**, com divisórias que dá para arrastar entre as telas.
-- **Lista de quem está ao vivo**: abriu, clicou, assistiu.
-- **Salas ativas**: os servidores em que você já entrou aparecem na tela inicial (só os que estão no ar, com quem está
-  lá), e dá para trocar de sala pela barra lateral.
-- **Fica na bandeja do Windows** (os ícones perto do relógio): fechar a janela não derruba a transmissão.
-- **Atualiza sozinho** e mostra as novidades de cada versão no menu, sem atrapalhar. Tem temas de cores.
+- **Salas ativas**, **bandeja do Windows**, **atualização automática** e temas de cores.
 
 ## Como usar
-1. Uma pessoa do grupo **hospeda**: clica em *Hospedar servidor neste PC*. O PC dela vira o "ponto de encontro" do
-   grupo, e o app gera um **convite** (endereço + senha).
+1. Uma pessoa do grupo **hospeda**: clica em *Hospedar servidor neste PC*. O app gera um **convite** (endereço + senha).
 2. Ela manda o convite no Discord ou no WhatsApp. Os outros colam o convite no campo *Servidor*, escolhem um apelido
    e clicam em *Entrar*.
 3. Pronto: clique em *Transmitir minha tela* ou em quem está ao vivo para assistir.
 
-Só **uma pessoa** precisa hospedar. Todo o resto só entra.
+O motor leve aproveita mais quando **quem transmite é quem hospeda** (ou está na mesma rede).
 
 ### Os amigos não conseguem entrar?
 O app tenta abrir as portas no roteador sozinho (UPnP). Se o cartão *Seu servidor* na barra lateral avisar que não
-conseguiu, abra no roteador a porta **TCP 7000** e as portas **TCP e UDP 40000** para o seu PC. Se mesmo assim ninguém
-entrar, a sua internet pode ter **CGNAT** (a operadora coloca vários clientes atrás do mesmo endereço): aí deixe outra
-pessoa do grupo hospedar, ou use um servidor 24h (abaixo).
+conseguiu, abra no roteador a porta **TCP 7000** e as portas **TCP e UDP 40000** para o seu PC. O Transmit e o Rustmit
+usam as mesmas portas: só um dos dois hospeda por vez neste PC.
 
 ## Servidor 24h
-Também dá para deixar um servidor sempre no ar numa VPS (um computador alugado na internet), sem depender do PC de
-ninguém: veja o [GUIA-SERVIDOR.md](GUIA-SERVIDOR.md).
-
-## Histórico de versões
-| Versão | O que mudou |
-|---|---|
-| **1.4.0** | Novo nome: Transmit. Mixer de quem assiste (volume de cada app), sons de aviso começando em 5% e pacote de sons opcional. |
-| 1.3.0 | Novidades de cada versão no menu, seletor de salas ativas e cursor de jogo só no que está sendo transmitido. Modo Bapo removido. |
-| 1.2.2 | Aviso de atualização pronta com o app na bandeja. |
-| 1.2.1 | Some a seta parada no meio do jogo e cada um escolhe o próprio ícone. |
-| 1.2.0 | Modos Will e Bapo na tela inicial (o Bapo saiu na 1.3.0). |
-| 1.1.2 | Bandeja do Windows, divisórias arrastáveis entre as telas e assistir várias pessoas ao mesmo tempo. |
-| 1.1.1 | Corrige nomes repetidos na lista e o volume do player; tema Claro removido. |
-| 1.1.0 | Visual novo do app inteiro. |
-| 1.0.8 | Várias telas na mesma transmissão, editor de temas e ícone novo. |
-| 1.0.7 | Versão na barra lateral e aviso depois de atualizar. |
-| 1.0.6 | Primeira versão pública. |
+Também dá para deixar um servidor sempre no ar numa VPS: veja o [GUIA-SERVIDOR.md](GUIA-SERVIDOR.md).
 
 ## Para quem vai mexer no código
 | Pasta | O que é |
 |---|---|
 | `app/` | O app (Electron + React) |
-| `audio-helper/` | Captura do som de cada app (C#) |
+| `engine/` | Motor em Rust: som de cada app e o motor leve de vídeo (`AudioHelper.exe`) |
 | `server/` | O servidor que repassa o vídeo para todo mundo (Node + mediasoup) |
 
 ```powershell
-# helper de áudio
-cd audio-helper; dotnet publish -c Release -o ..\app\resources\audio-helper
+# motor (precisa do Rust)
+cd app; npm run build:engine
 # app
 cd app; npm install; npm start
 # instalador

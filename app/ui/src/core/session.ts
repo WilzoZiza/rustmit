@@ -82,7 +82,7 @@ function setHost(i: any) {
   set({ host: i && i.running ? i : null });
   if (i && get().appInfo.autotest) log("HOSTINFO", JSON.stringify({ ...i, password: "***" }));
 }
-export const inviteText = (i = get().host!) => `Transmit\nServidor: ${i.address || `${i.publicIp || i.lanIp}:${i.port}`}\nSenha: ${i.password}`;
+export const inviteText = (i = get().host!) => `Rustmit\nServidor: ${i.address || `${i.publicIp || i.lanIp}:${i.port}`}\nSenha: ${i.password}`;
 export async function copyInvite() { await T.copy(inviteText()); toast("Convite copiado! Cole no Discord/WhatsApp para os amigos.", 3500, "success"); }
 
 function enterApp(r: any) {
@@ -243,7 +243,7 @@ export async function applyShortcutSetting(silent = false) {
 let shortcutBusy = false;
 function shortcutNote(body: string) {
   toast(body);
-  if (S().shortcutNotify !== false) T.notify("Transmit", body);
+  if (S().shortcutNotify !== false) T.notify("Rustmit", body);
 }
 export async function shortcutToggle() {
   if (shortcutBusy || get().screen !== "app" || !conn.isOpen()) return;

@@ -16,7 +16,7 @@ import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 
 const TEXT = {
-  start: { title: "Escolha o que compartilhar", sub: "O Transmit vai transmitir a tela ou janela selecionada.", go: "Compartilhar", icon: Broadcast },
+  start: { title: "Escolha o que compartilhar", sub: "O Rustmit vai transmitir a tela ou janela selecionada.", go: "Compartilhar", icon: Broadcast },
   change: { title: "Alterar transmissão", sub: "Mude a tela principal, o áudio ou a qualidade. A transmissão continua e ninguém cai.", go: "Aplicar mudanças", icon: Check },
   add: { title: "Adicionar outra tela", sub: "Ela aparece junto com a que você já está transmitindo. Quem assiste pode ligar e desligar cada tela.", go: "Adicionar", icon: Plus },
 };
@@ -116,7 +116,7 @@ function AudioPicker() {
 
 function QualityPopover() {
   const q = useApp(s => s.settings.q);
-  const native = useApp(s => !!s.settings.nativeEngine);
+  const native = useApp(s => s.settings.nativeEngine !== false);
   const setQ = (patch: any) => saveSettings({ q: { ...q, ...patch } });
   return (
     <Popover>

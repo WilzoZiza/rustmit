@@ -1,4 +1,8 @@
-# Transmit (até a 1.3: Transmitada)
+# Rustmit (branch `rustmit`, repositório WilzoZiza/rustmit)
+
+O Rustmit é o Transmit (branch `main`, repositório WilzoZiza/transmitada) com o motor em Rust, como **app separado**:
+nome, pasta de dados, instalador, entrada do Windows e atualizador próprios (os dois podem estar instalados). Mesmo
+servidor e protocolo: um assiste o outro. Ver "Rustmit (app separado)" nas armadilhas.
 
 App desktop (Windows) para transmitir a tela para um grupo de amigos: até 4 telas/janelas, áudio por aplicativo,
 resolução nativa até ~120 fps, servidor próprio (SFU) e atualização automática. Tudo em português do Brasil
@@ -71,18 +75,19 @@ tela inicial; "Baixar pacote" de `TRANSMITADA_SOUNDS_PACK_URL`; log `PACOTE`), `
   (funciona até sem empacotar: cache separado `transmitada-updater-teste` e instalação só simulada);
   `TRANSMITADA_NAT_FAKE=<cgnat|double|unknown|direct>,<0|1>` (com `TRANSMITADA_HOST_TEST=1`) simula a rede e se as portas
   abriram; o modo `hostserver` salva o print `servidor` do cartão. `TRANSMITADA_UPDATE_AUTOCLICK=1` simula o clique na notificação de "atualização pronta" (app na bandeja).
-- Resultados ficam em `%APPDATA%\Transmitada-<perfil>\transmitada.log` (linhas `HOST`, `VIEWER`, `CICLO`, `MULTI`...).
+- Resultados ficam em `%APPDATA%\Rustmit-<perfil>\rustmit.log` (linhas `HOST`, `VIEWER`, `CICLO`, `MULTI`...).
   `interface caiu: crashed 143` e o erro de AudioContext no fim são só o `timeout` matando o processo.
-- Apagar os perfis de teste (`%APPDATA%\Transmitada-<perfil>`) depois.
-- Log do app real do usuário: `%APPDATA%\Transmitada\transmitada.log`.
+- Apagar os perfis de teste (`%APPDATA%\Rustmit-<perfil>`) depois. Perfil de teste novo copia o `Transmitada-<perfil>`
+  se existir (`TRANSMITADA_COPY_FROM=<pasta>` troca a origem; uma pasta que não existe = começar do zero).
+- Log do Rustmit real do usuário: `%APPDATA%\Rustmit\rustmit.log` (o do Transmit: `%APPDATA%\Transmitada\transmitada.log`).
 
 ## Publicar (só com ok do usuário)
 1. Subir a versão em `app/package.json`, commit, conferir dados pessoais, `git push`.
 2. Build do instalador (acima), testar o `win-unpacked` empacotado.
-3. Release em **WilzoZiza/transmitada** com 5 arquivos: `Transmitada-Setup-X.exe`, `.blockmap`, `latest.yml`
-   e duas cópias `Transmit-Setup.exe` (link fixo do README) e `Transmitada-Setup.exe` (link antigo).
-   O atualizador depende do `latest.yml` + `blockmap`. Notas de versão em português.
-4. Acompanhar o log do usuário até aparecer `Transmit X iniciado`.
+3. Release em **WilzoZiza/rustmit** com 4 arquivos: `Rustmit-Setup-X.exe`, `.blockmap`, `latest.yml` e uma cópia
+   `Rustmit-Setup.exe` (link fixo do README). O atualizador depende do `latest.yml` + `blockmap`. Notas em português.
+   Push: `git push rustmit rustmit:main` (remoto `rustmit`; a branch local `rustmit` é a `main` de lá).
+4. Acompanhar o log do usuário até aparecer `Rustmit X iniciado`.
 
 ## Armadilhas já resolvidas (não desfazer)
 - Captura de tela: `disable-features=AllowWgcScreenCapturer` (DXGI). Com o WGC a captura trava em ~60 fps.
@@ -231,7 +236,13 @@ tela inicial; "Baixar pacote" de `TRANSMITADA_SOUNDS_PACK_URL`; log `PACOTE`), `
   `artifactName` `Transmitada-Setup-X.exe` (o relançador da 1.3 espera o processo `Transmitada-Setup*` terminar antes de
   reabrir o app). Repositório continua `WilzoZiza/transmitada`. Códigos de tema saem `TRANSMIT-TEMA:` e os antigos
   `TRANSMITADA-TEMA:` ainda entram. Não renomear nada disso sem pensar na atualização de quem está na versão antiga.
-- Motor leve (Rust, beta, desligado por padrão: `settings.nativeEngine`, caixa "Motor leve (beta)" na qualidade): a
+- Rustmit (app separado, 1.0.0+): `NAME`/`ID` = `Rustmit`, `appId` `br.rustmit.app`, pacote `rustmit`, `Rustmit.exe`,
+  `%APPDATA%\Rustmit`, entrada `Run` `Rustmit`, regras `Rustmit (*)` no firewall, `GH_REPO` = `rustmit`. Na primeira
+  vez (sem `settings.json`) `copyFromTransmit` copia `settings.json` + `sons` de `%APPDATA%\Transmitada` (tira as notas
+  e põe `lastVersion` = versão atual); log `[dados]`. O `installer.nsh` NÃO apaga nada do Transmit. Mesmas portas
+  (7000/40000): o `busyPorts` impede os dois de hospedarem juntos. O pacote de sons continua na release `sons` do
+  transmitada. Variáveis de teste continuam `TRANSMITADA_*`. Mudanças da `main` entram por merge (conflitos nos nomes).
+- Motor leve (Rust, **ligado por padrão no Rustmit**: `settings.nativeEngine !== false`, caixa "Motor leve (beta)" na qualidade): a
   tela principal (`v0`) vai por `AudioHelper video` = DXGI Desktop Duplication → cursor desenhado por shader →
   VideoProcessor BGRA→NV12 → MFT H.264 da placa (assíncrono, CBR, baixa latência, sem B-frames) → RTP (RFC 6184, MTU
   1180, pacing) para um `PlainTransport` do mediasoup (pedido `plainProduce`, feature `plain` do servidor). Quem assiste
