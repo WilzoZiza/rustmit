@@ -17,7 +17,12 @@ export type WatchLive = { liveId: string; nick: string; title: string; tiles: Ti
 // Som de um app de quem transmite (faixa própria, servidor/app 1.3.12+): volume só de quem assiste, salvo pelo apelido + exe
 export type AppAudio = { slot: string; exe: string; name: string; icon: string | null; stream: MediaStream; vol: number; muted: boolean };
 export type HostSource = { slot: string; id: string; name: string; stream: MediaStream; main: boolean; native?: boolean };
-export type Room = { owner: { nick: string }; viewers: { id: string; nick: string }[] };
+export type Room = { owner: { nick: string }; viewers: Viewer[] };
+// pad = número do controle virtual de quem foi liberado para jogar junto (null = só assiste)
+export type Viewer = { id: string; nick: string; pad?: number | null };
+// Jogar junto: driver = situação dos controles virtuais deste PC (quem transmite), asks = pedidos para jogar,
+// mine = você foi liberado numa transmissão, device = nome do controle encontrado neste PC (quem joga)
+export type PadState = { driver: "" | "ok" | "missing"; asks: { id: string; nick: string }[]; mine: null | { liveId: string; slot: number }; device: string };
 // Salas (servidores) em que você já entrou e o que a espiada de cada uma achou
 export type SavedRoom = { server: string; password: string; last: number };
 export type RoomStatus = SavedRoom & { url: string; status: "checking" | "on" | "off"; users?: string[]; lives?: { nick: string; title: string }[]; needPass?: boolean };
@@ -40,7 +45,7 @@ export type State = {
   users: User[];
 
   // transmitindo
-  live: null | { liveId: string | null; sources: HostSource[]; viewers: { id: string; nick: string }[]; stats: string; codec?: string };
+  live: null | { liveId: string | null; sources: HostSource[]; viewers: Viewer[]; stats: string; codec?: string };
   audioApps: AudioApp[];
   audioEnabled: boolean;
 
@@ -61,6 +66,7 @@ export type State = {
   currentNotes: { version: string; list: NoteList } | null;
   rooms: RoomStatus[];
   notesOpen: null | "current" | "update";
+  pad: PadState;
 };
 
 export const useApp = create<State>(() => ({
@@ -90,6 +96,7 @@ export const useApp = create<State>(() => ({
   currentNotes: null,
   rooms: [],
   notesOpen: null,
+  pad: { driver: "", asks: [], mine: null, device: "" },
 }));
 
 export const get = () => useApp.getState();
@@ -101,4 +108,5 @@ export const setWL = (liveId: string, p: Partial<WatchLive>) =>
   set(s => (s.watch ? { watch: { ...s.watch, lives: s.watch.lives.map(x => (x.liveId === liveId ? { ...x, ...p } : x)) } } : {}));
 export const allTiles = (w: State["watch"]) => (w ? w.lives.flatMap(x => (x.overlay ? [] : x.tiles)) : []);
 export const setLive = (p: Partial<NonNullable<State["live"]>>) => set(s => (s.live ? { live: { ...s.live, ...p } } : {}));
+export const setPad = (p: Partial<State["pad"]>) => set(s => ({ pad: { ...s.pad, ...p } }));
 export const setPicker = (p: Partial<State["picker"]>) => set(s => ({ picker: { ...s.picker, ...p } }));

@@ -1,10 +1,11 @@
 import * as React from "react";
-import { Plus, SlidersHorizontal, StopCircle, X, ChartLineUp, DotsSixVertical, SpeakerSlash, Eye, FunnelSimple, Lightning } from "@phosphor-icons/react";
+import { Plus, SlidersHorizontal, StopCircle, X, ChartLineUp, DotsSixVertical, SpeakerSlash, Eye, FunnelSimple, Lightning, GameController } from "@phosphor-icons/react";
 import { useApp, set } from "@/core/store";
 import { openPicker } from "@/core/session";
 import { stopLive, removeSource, MAX_SOURCES } from "@/core/live";
 import { appChecked, peaks, setAppChecked, setAppVolume } from "@/core/audio";
 import { S, saveSettings } from "@/core/settings";
+import { canPad, grantPad, dismissAsk, VIGEM_URL } from "@/core/pad";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Slider } from "@/components/ui/slider";
@@ -58,7 +59,41 @@ export function LivePanel() {
         <Button variant="secondary" className="chamfer-sm" onClick={() => openPicker()}><SlidersHorizontal /> Alterar transmissão</Button>
         <Button variant="destructive" className="chamfer-sm" onClick={stopLive}><StopCircle weight="fill" /> Encerrar</Button>
       </div>
+      <PadStrip />
       <Mixer />
+    </div>
+  );
+}
+
+// Jogar junto: quem está assistindo pode ganhar um controle de Xbox virtual neste PC (até 4)
+function PadStrip() {
+  const live = useApp(s => s.live), pad = useApp(s => s.pad);
+  if (!live || !live.viewers.length || !canPad()) return null;
+  const asked = new Set(pad.asks.map(a => a.id));
+  const used = live.viewers.filter(v => v.pad != null).length;
+  return (
+    <div data-slot="pad-strip" className="chamfer glass mx-3 mt-2 flex flex-wrap items-center gap-2 rounded-xl border px-4 py-2.5">
+      <span className="flex items-center gap-1.5 text-sm font-semibold"><GameController size={18} weight="fill" className="text-primary" /> Jogar junto</span>
+      {pad.driver === "missing"
+        ? <span className="text-xs text-muted-foreground">Falta o driver de controle virtual (ViGEmBus) neste PC. <a href={VIGEM_URL} target="_blank" className="text-primary underline">Baixar</a> e tentar de novo.</span>
+        : <span className="text-xs text-muted-foreground">{used ? `${used} de 4 controles em uso` : "Libere alguém para jogar com o controle dele."}</span>}
+      <div className="ml-auto flex flex-wrap items-center gap-1.5">
+        {live.viewers.map(v => {
+          const on = v.pad != null, ask = asked.has(v.id);
+          return (
+            <div key={v.id} className={cn("chamfer-sm flex items-center gap-1.5 rounded-full border py-0.5 pr-0.5 pl-1", on && "border-primary/60 bg-primary/10", ask && !on && "border-primary animate-pulse")}>
+              <Avatar nick={v.nick} size={20} />
+              <span className="max-w-32 truncate text-xs">{v.nick}</span>
+              {on && <span className="flex shrink-0 items-center gap-0.5 text-[11px] font-semibold text-primary"><GameController size={13} weight="fill" />{v.pad! + 1}</span>}
+              {ask && !on && <span className="shrink-0 text-[11px] text-primary">quer jogar</span>}
+              {on
+                ? <Button size="xs" variant="ghost" className="chamfer-sm h-6 px-2 text-xs" onClick={() => grantPad(v.id, false)}>Tirar</Button>
+                : <Button size="xs" variant={ask ? "default" : "secondary"} className="chamfer-sm h-6 px-2 text-xs" disabled={used >= 4} onClick={() => grantPad(v.id, true)}>Liberar</Button>}
+              {ask && !on && <IconBtn icon={X} label="Recusar" size={12} className="size-6" onClick={() => dismissAsk(v.id)} />}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

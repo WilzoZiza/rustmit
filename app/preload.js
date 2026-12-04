@@ -49,7 +49,14 @@ contextBridge.exposeInMainWorld("transmitada", {
   onEngineMsg: (fn) => ipcRenderer.on("engine:msg", (_e, d) => fn(d)),
   onEngineEnded: (fn) => ipcRenderer.on("engine:ended", (_e, d) => fn(d)),
 
-  hostStart: (opts) => ipcRenderer.invoke("host:start", opts),
+  // jogar junto: controles virtuais no PC de quem transmite
+  padStart: () => ipcRenderer.invoke("pad:start"),
+  padStop: () => ipcRenderer.invoke("pad:stop"),
+  padCmd: (line) => ipcRenderer.send("pad:cmd", line),
+  onPadMsg: (fn) => ipcRenderer.on("pad:msg", (_e, l) => fn(l)),
+  onPadEnded: (fn) => ipcRenderer.on("pad:ended", (_e, code) => fn(code)),
+
+  hostStart: (opts) =>ipcRenderer.invoke("host:start", opts),
   hostStop: () => ipcRenderer.invoke("host:stop"),
   hostPassword: (password) => ipcRenderer.invoke("host:password", password),
   hostStatus: () => ipcRenderer.invoke("host:status"),

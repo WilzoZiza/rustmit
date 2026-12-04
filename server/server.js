@@ -139,7 +139,7 @@ function endLive(liveId, reason) {
 // Lista da "sala" (quem transmite + quem assiste) para todos que estão nela. Quem transmite
 // também recebe o formato antigo "viewers".
 function pushRoom(l) {
-  const viewers = [...l.viewers.values()].map(v => ({ id: v.client.id, nick: v.client.nick }));
+  const viewers = [...l.viewers.values()].map(v => ({ id: v.client.id, nick: v.client.nick, pad: l.pads.has(v.client.id) ? l.pads.get(v.client.id) : null }));
   notify(l.owner.ws, "viewers", viewers);
   const room = { liveId: l.id, owner: { id: l.owner.id, nick: l.owner.nick }, viewers };
   for (const v of l.viewers.values()) notify(v.client.ws, "room", room);
@@ -151,7 +151,7 @@ function leaveWatch(client, liveId) {
     const l = lives.get(id);
     if (l) {
       const v = l.viewers.get(client.id);
-      if (v) { v.consumers.forEach(c => c.close()); v.transport && v.transport.close(); l.viewers.delete(client.id); }
+      if (v) { v.consumers.forEach(c => c.close()); v.transport && v.transport.close(); l.viewers.delete(client.id); l.pads.delete(client.id); }
       pushRoom(l);
     }
     client.watching.delete(id);
@@ -226,7 +226,7 @@ const methods = {
     log(`entrou: ${nick} (v${version || "?"})`);
     dropDuplicates(c);
     setTimeout(pushPresence, 0);
-    return { id: c.id, owner: c.owner, lives: livesList(), users: usersList(), rtpCapabilities: null, features: ["multiwatch", "avatar", "peek", "kick", "appaudio", "plain"] };
+    return { id: c.id, owner: c.owner, lives: livesList(), users: usersList(), rtpCapabilities: null, features: ["multiwatch", "avatar", "peek", "kick", "appaudio", "plain", "pad"] };
   },
   // Espiar a sala sem entrar (seletor de salas do app): quem está online e quem está ao vivo. Pede a senha
   // (a mesma prova do login), não aparece para ninguém e a conexão é fechada pelo app logo depois.
@@ -262,7 +262,7 @@ const methods = {
     const router = await worker.createRouter({ mediaCodecs: MEDIA_CODECS });
     const id = crypto.randomBytes(6).toString("hex");
     const l = { id, owner: c, title: String(title || "").slice(0, 60), startedAt: Date.now(), router,
-                producers: new Map(), viewers: new Map(), info: { ...(info || {}), appAudio: !!info?.appAudio }, thumb: null };
+                producers: new Map(), viewers: new Map(), pads: new Map(), info: { ...(info || {}), appAudio: !!info?.appAudio }, thumb: null };
     lives.set(id, l); c.liveId = id;
     log(`ao vivo: ${c.nick} ${JSON.stringify(info || {})}`);
     return { liveId: id, rtpCapabilities: router.rtpCapabilities };
@@ -401,6 +401,37 @@ const methods = {
   },
   async stopWatching(c, { liveId } = {}) { leaveWatch(c, liveId); return {}; },
 
+  // ----- jogar junto (Rustmit 1.1+): quem assiste pede, quem transmite libera e cada pessoa liberada vira um controle
+  // virtual no PC dele (até 4, como no Xbox). Os comandos do controle vêm pelo "pad" (sem resposta, ver abaixo).
+  async padAsk(c, { liveId }) {
+    const { l } = viewerOf(c, liveId); if (!l) throw new Error("Essa transmissão já acabou");
+    notify(l.owner.ws, "padAsk", { id: c.id, nick: c.nick });
+    return {};
+  },
+  async padLeave(c, { liveId }) {
+    const { l } = viewerOf(c, liveId); if (!l || !l.pads.has(c.id)) return {};
+    l.pads.delete(c.id);
+    log(`${c.nick} parou de jogar com ${l.owner.nick}`);
+    pushRoom(l);
+    return {};
+  },
+  async padGrant(c, { id, on }) {
+    const l = lives.get(c.liveId); if (!l) throw new Error("Você não está ao vivo");
+    const v = l.viewers.get(id); if (!v) throw new Error("Essa pessoa não está assistindo");
+    if (!on) l.pads.delete(id);
+    else if (!l.pads.has(id)) {
+      const used = new Set(l.pads.values());
+      const slot = [0, 1, 2, 3].find(n => !used.has(n));
+      if (slot === undefined) throw new Error("Já tem 4 pessoas jogando");
+      l.pads.set(id, slot);
+    }
+    const slot = l.pads.has(id) ? l.pads.get(id) : null;
+    log(`${c.nick} ${on ? "liberou" : "tirou"} o controle de ${v.client.nick}`);
+    notify(v.client.ws, "padGrant", { liveId: l.id, slot });
+    pushRoom(l);
+    return { slot };
+  },
+
   async ping() { return { t: Date.now() }; },
 };
 
@@ -426,6 +457,22 @@ async function startServer(options = {}) {
 
     ws.on("message", async (raw) => {
       let msg; try { msg = JSON.parse(raw); } catch { return; }
+      // Comando do controle de quem joga junto: vai direto para quem transmite, sem resposta (chega dezenas de vezes/s)
+      if (msg.method === "pad") {
+        const l = c.authed && lives.get(msg.data?.l);
+        const slot = l && c.watching.has(l.id) ? l.pads.get(c.id) : undefined;
+        const st = msg.data?.s;
+        if (slot !== undefined && Array.isArray(st) && st.length === 7 && st.every(Number.isInteger)) notify(l.owner.ws, "pad", { n: slot, s: st });
+        return;
+      }
+      // Vibração pedida pelo jogo no controle virtual n: de quem transmite para quem está com esse controle
+      if (msg.method === "padFx") {
+        const l = c.authed && lives.get(c.liveId);
+        const n = msg.data?.n, big = msg.data?.b, small = msg.data?.s;
+        if (!l || ![n, big, small].every(Number.isInteger)) return;
+        for (const [id, slot] of l.pads) if (slot === n) { const v = l.viewers.get(id); if (v) notify(v.client.ws, "padRumble", { liveId: l.id, b: big, s: small }); }
+        return;
+      }
       const fn = methods[msg.method];
       if (!fn) return send(ws, { id: msg.id, ok: false, error: "método desconhecido" });
       if (!c.authed && msg.method !== "login" && msg.method !== "peek") return send(ws, { id: msg.id, ok: false, error: "faça login" });

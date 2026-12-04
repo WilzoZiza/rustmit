@@ -9,6 +9,7 @@ import { S, saveSettings } from "./settings";
 import { avatarFromFile, setAvatar } from "./avatar";
 import { savedRooms } from "./rooms";
 import { playSound } from "./sounds";
+import { grantPad, askPad, leavePad, readPad } from "./pad";
 
 const screens = async () => { const srcs = await T.getSources(); return { srcs, screens: srcs.filter((s: any) => s.type === "screen") }; };
 const firstLive = async () => { while (!get().lives.length) await sleep(500); return get().lives[0]; };
@@ -26,6 +27,42 @@ export async function runAutotest(kind: string) {
       if (kind === "hostserver") { await sleep(1500); await T.shot("servidor"); }   // cartão "Seu servidor" (com TRANSMITADA_NAT_FAKE)
     } else if (kind === "viewer") {
       await watchLive(await firstLive()); set({ statsOpen: true });
+    } else if (kind === "padhost") {
+      // Jogar junto, quem transmite: libera sozinho quem pedir e mostra a faixa "Jogar junto" (com TRANSMITADA_PAD_FAKE=1
+      // o helper finge o driver e loga "got"/"rumble")
+      const { screens: sc } = await screens();
+      await startLive(sc[0]);
+      conn.on("padAsk", ({ id, nick }: any) => { log("PAD pedido de", nick); setTimeout(async () => { await T.shot("pad-pedido"); await grantPad(id, true); log("PAD liberado", nick, "driver:", get().pad.driver); }, 1500); });
+      for (let i = 0; i < 30; i++) {
+        await sleep(1000);
+        const v = get().live?.viewers || [];
+        if (v.some(x => x.pad != null)) { log("PAD na lista:", v.map(x => `${x.nick}=${x.pad}`).join(" ")); await T.shot("pad-host"); break; }
+      }
+    } else if (kind === "padview") {
+      // Jogar junto, quem assiste: um controle falso (Gamepad API) aperta o A a cada 400 ms e mexe o analógico
+      let t = 0;
+      const btn = (p: boolean, v = p ? 1 : 0) => ({ pressed: p, touched: p, value: v });
+      const fakePad: any = { id: "Controle de teste (STANDARD GAMEPAD)", index: 0, connected: true, mapping: "standard", timestamp: 0,
+        get buttons() { const a = Math.floor(t / 400) % 2 === 1; return Array.from({ length: 17 }, (_, i) => i === 0 ? btn(a) : i === 7 ? btn(a, a ? 0.5 : 0) : btn(false)); },
+        get axes() { return [Math.sin(t / 300), -0.5, 0, 0]; },
+        vibrationActuator: { playEffect: async (_k: string, o: any) => { log("PAD vibrou", o.strongMagnitude.toFixed(2), o.weakMagnitude.toFixed(2)); return "complete"; }, reset: async () => "complete" } };
+      const tick = setInterval(() => { t += 50; }, 50);
+      (navigator as any).getGamepads = () => [fakePad, null, null, null];
+      await watchLive(await firstLive()); set({ roomOpen: true });
+      await sleep(3000);
+      const liveId = get().watch!.lives[0].liveId;
+      await T.shot("pad-antes");
+      log("PAD pedindo");
+      await askPad(liveId);
+      for (let i = 0; i < 20 && !get().pad.mine; i++) await sleep(500);
+      log("PAD liberado:", JSON.stringify(get().pad.mine), "controle:", get().pad.device);
+      log("PAD leitura:", JSON.stringify(readPad(fakePad)));
+      await sleep(4000);
+      await T.shot("pad-jogando");
+      leavePad();
+      clearInterval(tick);
+      await sleep(1500);
+      log("PAD saiu:", JSON.stringify(get().pad.mine), "sala:", JSON.stringify(get().watch?.lives[0].room?.viewers));
     } else if (kind === "cursorview") {
       // Cursor escondido por jogo: conta os pixels "não verdes" no centro do vídeo recebido (o jogo de teste é
       // uma janela verde-escura no meio da tela principal; a seta desenhada pela captura aparece como ~130 pixels)

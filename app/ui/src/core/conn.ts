@@ -35,6 +35,8 @@ export const conn = {
       this.ws.send(JSON.stringify({ id, method, data }));
     });
   },
+  // Mensagem sem resposta (comandos do controle de quem joga junto: dezenas por segundo)
+  fire(method: string, data?: any) { if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify({ method, data })); },
   async open(server: string, pass: string, nick: string) {
     this.url = serverUrl(server); this.pass = pass; this.nick = nick;
     return this._connect();

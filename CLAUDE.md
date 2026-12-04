@@ -66,7 +66,9 @@ rodar com um `host` e uma janela verde que esconde o cursor), `kick` + `kicktry`
 `TRANSMITADA_UPDATE_URL` + `TRANSMITADA_HOST_TEST=1`), `hostpass` (hospeda e troca a senha; rodar um `viewer` com a senha
 antiga junto: ele precisa cair e não voltar), `appmix` (com um `host`: confere o som de cada app em faixa própria, abre o
 mixer pela seta, mexe no volume e tira prints `mixer*`; log `APPMIX`; o som de quem assiste fica mudo no autotest; dá para
-juntar um `viewer` do app instalado antigo com `--mute-audio` para conferir que ele recebe a mixagem), `soundspack` (começa na
+juntar um `viewer` do app instalado antigo com `--mute-audio` para conferir que ele recebe a mixagem), `padhost` + `padview` (jogar junto: o `padhost` transmite e
+libera quem pedir; o `padview` usa um controle falso da Gamepad API, pede, aperta o A e sai; rodar o `padhost` com
+`TRANSMITADA_PAD_FAKE=1` para o helper fingir o driver; logs `PAD` e `[controle] got/rumble`), `soundspack` (começa na
 tela inicial; "Baixar pacote" de `TRANSMITADA_SOUNDS_PACK_URL`; log `PACOTE`), `theater`, `picker`, `livepicker`, `settings`, `themeedit`, `home`, `fpsbench`, `hostserver`.
 - `TRANSMITADA_NATIVE=1` faz o `host`/`multihost`/`restart`/`alter` transmitir a tela principal pelo motor leve.
 - Com `TRANSMITADA_AUTOTEST` a janela abre centralizada no monitor principal (o usuário usa o outro enquanto testa).
@@ -260,3 +262,12 @@ tela inicial; "Baixar pacote" de `TRANSMITADA_SOUNDS_PACK_URL`; log `PACOTE`), `
   reinicia com o tamanho novo. stdin do motor: `key`, `kbps N`, `cursor 0|1`; stdout: `ready {...}` e `stats {...}`/s.
 - AudioHelper em Rust: mesmo protocolo do C#; exe de ~480 KB (antes 41 MB), `list` 0,12 s (antes 0,7 s), memória
   ~10 MB por processo (antes ~50–60 MB). CRT estático (`engine/.cargo/config.toml`).
+- Jogar junto (Rustmit 1.1+, feature `pad` do servidor): quem assiste pede ("Pedir para jogar" no painel "Na sala"),
+  quem transmite libera na faixa "Jogar junto" do `LivePanel` (ou no aviso) e cada pessoa liberada vira um controle de
+  Xbox 360 virtual no PC de quem transmite (`AudioHelper pad`, crate `vigem-client`; precisa do driver **ViGEmBus**
+  instalado só nesse PC; sem ele o helper responde `nodriver` e a interface linka o download). Até 4 (o servidor dá os
+  números 0..3 em `l.pads` e manda `pad` na lista `viewers`/`room`). Quem assiste lê o controle pela Gamepad API a cada
+  4 ms (`core/pad.ts`, mapeamento "standard" → XInput, eixo Y invertido, passos de 64) e manda `pad { l, s }` **sem
+  resposta** (tratado antes do roteamento de métodos no `server.js`) quando muda + a cada 0,5 s; o helper solta os
+  botões depois de 1,5 s sem nada (`solto`). Vibração do jogo: helper `rumble` → `padFx` → `padRumble` → `vibrationActuator`.
+  Hoje vai pelo WebSocket (TCP); dá para trocar por DataChannel do mediasoup se o atraso incomodar. Teclado/mouse: não feito.

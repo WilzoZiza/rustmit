@@ -642,6 +642,42 @@ function stopEngine(key) {
 ipcMain.handle("engine:stop", (_e, { key }) => { stopEngine(key); return true; });
 app.on("before-quit", () => { for (const k of [...engines.keys()]) stopEngine(k); });
 
+// ------------------------------------------------------------ Jogar junto (controles virtuais)
+// "AudioHelper pad": cada pessoa liberada vira um controle de Xbox neste PC (driver ViGEmBus). Fica aberto enquanto
+// alguém pode jogar; a interface manda "on/off/s ..." e recebe as linhas do helper (ready, nodriver, on, rumble...).
+let padProc = null;
+function startPad() {
+  if (padProc) return true;
+  if (!fs.existsSync(helperExe())) throw new Error("AudioHelper não encontrado");
+  const proc = spawn(helperExe(), process.env.TRANSMITADA_PAD_FAKE ? ["pad", "--fake"] : ["pad"], { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+  padProc = proc;
+  let buf = "";
+  proc.stdout.setEncoding("utf8");
+  proc.stdout.on("data", (d) => {
+    buf += d;
+    for (let i; (i = buf.indexOf("\n")) >= 0;) {
+      const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+      if (!l) continue;
+      if (!l.startsWith("rumble")) console.log("[controle]", l);
+      win?.webContents.send("pad:msg", l);
+    }
+  });
+  proc.stderr.on("data", d => console.log("[controle]", d.toString().trim()));
+  proc.on("error", (err) => console.log("[controle] erro:", err.message));
+  proc.on("exit", (code) => { if (padProc === proc) { padProc = null; win?.webContents.send("pad:ended", code); } });
+  return true;
+}
+function stopPad() {
+  const p = padProc; if (!p) return;
+  padProc = null;
+  try { p.stdin.end(); } catch {}
+  setTimeout(() => { try { p.kill(); } catch {} }, 1500);
+}
+ipcMain.handle("pad:start", () => startPad());
+ipcMain.handle("pad:stop", () => { stopPad(); return true; });
+ipcMain.on("pad:cmd", (_e, line) => { if (padProc) try { padProc.stdin.write(line + "\n"); } catch {} });
+app.on("before-quit", stopPad);
+
 // ------------------------------------------------------------ Servidor hospedado neste PC
 // O servidor roda dentro do app. O UPnP abre as portas no roteador e o firewall do Windows
 // ganha uma regra (pede permissão de administrador uma única vez).
