@@ -39,6 +39,10 @@ npx tsc --noEmit -p tsconfig.json   # checar tipos (os erros em components/ui/ p
 ```
 - Helper de áudio: `cd audio-helper && dotnet publish -c Release -o ../app/resources/audio-helper`
   (feche instâncias do app antes: o .exe fica travado).
+- Controle virtual (Jogar junto): `npm run build:pad` (em `app/`; precisa do `cargo`) compila o `engine/` (Rust, o mesmo do
+  Rustmit) e copia como `app/resources/pad-helper/PadHelper.exe`. Sem ele o instalador sai sem o Jogar junto.
+  Atenção: `resources/audio-helper` fica fora do git e é o mesmo na branch `rustmit` (lá é o exe em Rust): trocar de
+  branch pede publicar o C# de novo (aqui) ou `npm run build:engine` (lá).
 - O repositório é LF: Python no Windows reescreve o arquivo inteiro com CRLF (abrir com `newline=""` ou em binário).
 - Instalador: gerar no **C:** (o D: já ficou cheio):
   `npx electron-builder --win nsis --publish never "-c.directories.output=$(cygpath -w "$LOCALAPPDATA")\transmitada-build"`
