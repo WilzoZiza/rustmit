@@ -55,6 +55,12 @@ contextBridge.exposeInMainWorld("transmitada", {
   padCmd: (line) => ipcRenderer.send("pad:cmd", line),
   onPadMsg: (fn) => ipcRenderer.on("pad:msg", (_e, l) => fn(l)),
   onPadEnded: (fn) => ipcRenderer.on("pad:ended", (_e, code) => fn(code)),
+  inputStart: () => ipcRenderer.invoke("input:start"),
+  inputStop: () => ipcRenderer.invoke("input:stop"),
+  inputCmd: (line) => ipcRenderer.send("input:cmd", line),
+  onInputMsg: (fn) => ipcRenderer.on("input:msg", (_e, l) => fn(l)),
+  onInputEnded: (fn) => ipcRenderer.on("input:ended", (_e, code) => fn(code)),
+  onInputCut: (fn) => ipcRenderer.on("input:cut", () => fn()),
 
   hostStart: (opts) =>ipcRenderer.invoke("host:start", opts),
   hostStop: () => ipcRenderer.invoke("host:stop"),

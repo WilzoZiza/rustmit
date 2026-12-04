@@ -678,6 +678,73 @@ ipcMain.handle("pad:stop", () => { stopPad(); return true; });
 ipcMain.on("pad:cmd", (_e, line) => { if (padProc) try { padProc.stdin.write(line + "\n"); } catch {} });
 app.on("before-quit", stopPad);
 
+// ------------------------------------------------------------ Jogar junto: mouse e teclado (jogos simples)
+// "AudioHelper input": cada pessoa liberada ganha uma seta própria com o apelido neste PC (fora da captura) e o clique
+// dela vira clique de verdade no ponto. A interface manda "m <n> <id da fonte> <x> <y>" e aqui o id da fonte vira o
+// alvo do helper (janela ou retângulo do monitor em pixels físicos). Ctrl+Alt+Backspace tira o mouse/teclado de todos.
+const INPUT_CUT = "Control+Alt+Backspace";
+let inputProc = null;
+const inputTargets = new Map();   // id da fonte → { t: alvo, at: quando calculou }
+function inputTarget(id) {
+  const c = inputTargets.get(id);
+  if (c && Date.now() - c.at < 2000) return c.t;
+  let t = null;
+  const w = String(id).match(/^window:(\d+):/);
+  if (w) t = "w:" + w[1];
+  else {
+    const d = screen.getAllDisplays().find(x => String(x.id) === String(sourceDisplay.get(id)));
+    if (d) { const b = process.platform === "win32" ? screen.dipToScreenRect(null, d.bounds) : d.bounds; t = `r:${b.x},${b.y},${b.width},${b.height}`; }
+  }
+  inputTargets.set(id, { t, at: Date.now() });
+  return t;
+}
+function startInput() {
+  if (inputProc) return true;
+  if (!fs.existsSync(helperExe())) throw new Error("AudioHelper não encontrado");
+  const proc = spawn(helperExe(), ["input", ...(process.env.TRANSMITADA_INPUT_CAPTURE ? ["--capture"] : [])], { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+  inputProc = proc;
+  let buf = "";
+  proc.stdout.setEncoding("utf8");
+  proc.stdout.on("data", (d) => {
+    buf += d;
+    for (let i; (i = buf.indexOf("\n")) >= 0;) {
+      const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+      if (l) { console.log("[mouse]", l); win?.webContents.send("input:msg", l); }
+    }
+  });
+  proc.stderr.on("data", d => console.log("[mouse]", d.toString().trim()));
+  proc.on("error", (err) => console.log("[mouse] erro:", err.message));
+  proc.on("exit", (code) => { if (inputProc === proc) { inputProc = null; win?.webContents.send("input:ended", code); } });
+  try {
+    const ok = globalShortcut.register(INPUT_CUT, () => {
+      console.log("[mouse] atalho: tirando o mouse e o teclado de todos");
+      try { inputProc?.stdin.write("cut\n"); } catch {}
+      win?.webContents.send("input:cut");
+    });
+    if (!ok) console.log("[mouse] atalho", INPUT_CUT, "em uso por outro programa");
+  } catch {}
+  return true;
+}
+function stopInput() {
+  const p = inputProc; if (!p) return;
+  inputProc = null;
+  try { globalShortcut.unregister(INPUT_CUT); } catch {}
+  try { p.stdin.end(); } catch {}
+  setTimeout(() => { try { p.kill(); } catch {} }, 1500);
+}
+ipcMain.handle("input:start", () => startInput());
+ipcMain.handle("input:stop", () => { stopInput(); return true; });
+ipcMain.on("input:cmd", (_e, line) => {
+  if (!inputProc) return;
+  if (line.startsWith("m ")) {
+    const p = line.split(" ");
+    const t = inputTarget(p[2]); if (!t) return;
+    p[2] = t; line = p.join(" ");
+  } else if (line.startsWith("who ") || line.startsWith("off ")) console.log("[mouse]", line);
+  try { inputProc.stdin.write(line + "\n"); } catch {}
+});
+app.on("before-quit", stopInput);
+
 // ------------------------------------------------------------ Servidor hospedado neste PC
 // O servidor roda dentro do app. O UPnP abre as portas no roteador e o firewall do Windows
 // ganha uma regra (pede permissão de administrador uma única vez).

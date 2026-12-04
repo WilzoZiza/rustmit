@@ -10,6 +10,7 @@ import { avatarFromFile, setAvatar } from "./avatar";
 import { savedRooms } from "./rooms";
 import { playSound } from "./sounds";
 import { grantPad, askPad, leavePad, readPad } from "./pad";
+import { grantInput, leaveInput, cursors } from "./input";
 
 const screens = async () => { const srcs = await T.getSources(); return { srcs, screens: srcs.filter((s: any) => s.type === "screen") }; };
 const firstLive = async () => { while (!get().lives.length) await sleep(500); return get().lives[0]; };
@@ -38,6 +39,62 @@ export async function runAutotest(kind: string) {
         const v = get().live?.viewers || [];
         if (v.some(x => x.pad != null)) { log("PAD na lista:", v.map(x => `${x.nick}=${x.pad}`).join(" ")); await T.shot("pad-host"); break; }
       }
+    } else if (kind === "inputhost") {
+      // Mouse e teclado, quem transmite: libera o mouse/teclado de todo mundo que entrar e mostra a faixa
+      // (com TRANSMITADA_INPUT_CAPTURE=1 as setas aparecem nos prints da tela; o helper loga em "[mouse]")
+      const { screens: sc } = await screens();
+      await startLive(sc[0]);
+      const done = new Set<string>();
+      for (let i = 0; i < 90; i++) {
+        await sleep(1000);
+        const v = get().live?.viewers || [];
+        for (const x of v) if (!x.input && !done.has(x.id)) { done.add(x.id); log("MOUSE liberando", x.nick); await grantInput(x.id, true); }
+        if (i === 8) { log("MOUSE na lista:", v.map(x => `${x.nick}=${x.input ? "sim" : "não"}`).join(" ")); await T.shot("mouse-host"); }
+        if (i > 10 && !v.length) break;
+      }
+    } else if (kind === "inputview") {
+      // Mouse e teclado, quem assiste: seta no meio do vídeo (2ª pessoa = apelido com "2", mais para baixo), clique,
+      // duplo clique, direito, roda, "oi" no teclado, arrastar e sair do vídeo. Usar com uma janela de teste no meio
+      // da tela principal que registra os cliques.
+      await watchLive(await firstLive()); set({ roomOpen: true });
+      for (let i = 0; i < 30 && !get().pad.input; i++) await sleep(500);
+      log("MOUSE liberado:", get().pad.input);
+      await sleep(1500);
+      const el = document.querySelector("[data-slot='input-layer']") as HTMLElement | null;
+      const v = el?.parentElement?.querySelector("video") as HTMLVideoElement | null;
+      if (!el || !v) { log("MOUSE sem camada no vídeo"); return; }
+      const r = v.getBoundingClientRect(), k = Math.min(r.width / v.videoWidth, r.height / v.videoHeight);
+      const cw = v.videoWidth * k, ch = v.videoHeight * k, left = r.left + (r.width - cw) / 2, top = r.top + (r.height - ch) / 2;
+      const second = get().nick.includes("2");
+      const at = (fx: number, fy: number) => ({ clientX: left + cw * fx, clientY: top + ch * fy });
+      const pe = (type: string, fx: number, fy: number, button = 0, buttons = 0) =>
+        el.dispatchEvent(new PointerEvent(type, { bubbles: type !== "pointerenter" && type !== "pointerleave", cancelable: true, pointerId: 1, pointerType: "mouse", isPrimary: true, button, buttons, ...at(fx, fy) }));
+      const [fx, fy] = second ? [0.46, 0.58] : [0.5, 0.5];
+      pe("pointerenter", 0.2, 0.2);
+      for (let i = 0; i <= 10; i++) { pe("pointermove", 0.2 + (fx - 0.2) * i / 10, 0.2 + (fy - 0.2) * i / 10); await sleep(40); }
+      await sleep(1500);
+      log("MOUSE posicionado", fx, fy, "setas dos outros:", JSON.stringify([...(cursors.get(get().pad.input!)?.values() || [])].map(c => c.nick)));
+      await sleep(300);
+      const rc = document.querySelector("[data-slot='remote-cursor'] path");
+      log("MOUSE seta dos outros desenhada:", rc ? `${(rc.closest("[data-slot]") as HTMLElement).style.left} ${(rc.closest("[data-slot]") as HTMLElement).style.top} cor ${rc.getAttribute("fill")}` : "nenhuma");
+      await T.shot(second ? "mouse-view2" : "mouse-view");
+      await sleep(3000);
+      if (!second) {
+        const click = async (b = 0) => { pe("pointerdown", fx, fy, b, 1 << b); await sleep(60); pe("pointerup", fx, fy, b, 0); await sleep(60); };
+        await click(); await sleep(600);
+        await click(); await click(); await sleep(600);   // duplo clique
+        await click(2); await sleep(400);
+        el.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 100, ...at(fx, fy) })); await sleep(400);
+        for (const code of ["KeyO", "KeyI"]) { window.dispatchEvent(new KeyboardEvent("keydown", { code, bubbles: true })); await sleep(50); window.dispatchEvent(new KeyboardEvent("keyup", { code, bubbles: true })); await sleep(100); }
+        pe("pointerdown", fx - 0.1, fy - 0.1, 0, 1); for (let i = 1; i <= 6; i++) { pe("pointermove", fx - 0.1 + 0.03 * i, fy - 0.1 + 0.03 * i, 0, 1); await sleep(30); } pe("pointerup", fx + 0.08, fy + 0.08, 0, 0);
+        await sleep(800);
+        log("MOUSE cliques enviados");
+      } else await sleep(4000);
+      pe("pointerleave", 0, 0);
+      await sleep(1000);
+      leaveInput();
+      await sleep(1500);
+      log("MOUSE saiu:", get().pad.input, "sala:", JSON.stringify(get().watch?.lives[0].room?.viewers.map(x => `${x.nick}=${x.input ? "sim" : "não"}`)));
     } else if (kind === "padslots") {
       // Jogar junto, números fixos (rodar 2 padview com TRANSMITADA_NICK diferentes): o 1º que pede vira o jogador 3 e o
       // 2º o jogador 2; depois o 1º vai para o 2 (troca com o outro). Quem cai fica com o lugar guardado e volta nele.

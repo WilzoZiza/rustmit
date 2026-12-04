@@ -1,9 +1,11 @@
 import * as React from "react";
-import { ChartLineUp, Users, PictureInPicture, FilmSlate, SignOut, ArrowsOutSimple, Power, PauseCircle, UsersThree, X, Eye, UserPlus, SpeakerHigh, SpeakerSlash, Plus, CaretUp, SlidersHorizontal, GameController } from "@phosphor-icons/react";
+import { ChartLineUp, Users, PictureInPicture, FilmSlate, SignOut, ArrowsOutSimple, Power, PauseCircle, UsersThree, X, Eye, UserPlus, SpeakerHigh, SpeakerSlash, Plus, CaretUp, SlidersHorizontal, GameController, Mouse } from "@phosphor-icons/react";
 import { useApp, set, allTiles, type Tile, type WatchLive } from "@/core/store";
 import { leaveToHome, setTileOn, toggleSolo, closeLive, watchLive, canMulti, setPersonVolume, togglePersonMute, setAppVolume, toggleAppMute, MAX_WATCH } from "@/core/watch";
 import { toast } from "@/core/util";
 import { askPad, leavePad, canPad } from "@/core/pad";
+import { canInput, leaveInput, cursorColor } from "@/core/input";
+import { InputLayer, RemoteCursors } from "./InputLayer";
 import { MediaPlayer, MediaPlayerAudio, MediaPlayerControls, MediaPlayerVolume, MediaPlayerFullscreen, MediaPlayerVolumeIndicator, useMediaPlayerHold } from "@/components/ui/media-player";
 import { Sortable, SortableContent, SortableItem } from "@/components/ui/sortable";
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from "@/components/ui/resizable";
@@ -19,6 +21,7 @@ type Cell = { key: string; tile?: Tile; live: WatchLive };
 
 export function WatchPanel() {
   const watch = useApp(s => s.watch), theater = useApp(s => s.theater), roomOpen = useApp(s => s.roomOpen), statsOpen = useApp(s => s.statsOpen);
+  const inputLive = useApp(s => s.pad.input);
   const audioRef = React.useRef<HTMLAudioElement | null>(null);
   const videos = React.useRef(new Map<string, HTMLVideoElement>());
   const [order, setOrder] = React.useState<string[]>([]);
@@ -96,6 +99,9 @@ export function WatchPanel() {
         className={cn("chamfer group relative min-h-0 min-w-0 overflow-hidden bg-black",
           mini ? "h-full w-[190px] shrink-0 cursor-pointer rounded-lg border outline-2 outline-transparent hover:outline-primary" : "size-full rounded-md")}>
         <StreamVideo stream={t.stream} videoRef={setVideo(t.key)} className={cn(!t.on && "brightness-50 grayscale")} />
+        {/* mouse e teclado liberados: a camada manda o mouse/teclado; as setas dos outros ficam por cima */}
+        {!mini && t.on && inputLive === c.live.liveId && <InputLayer liveId={c.live.liveId} slot={t.slot} nick={c.live.nick} />}
+        {!mini && t.on && canInput() && <RemoteCursors liveId={c.live.liveId} slot={t.slot} />}
         {multi && (
           <div data-hud={mini ? undefined : ""} onClick={e => { if (!mini) e.stopPropagation(); }} onDoubleClick={e => { if (!mini) e.stopPropagation(); }} onPointerDown={e => { if (!mini) e.stopPropagation(); }}
             className={cn("chamfer-sm glass absolute top-2 left-2 flex max-w-[calc(100%-16px)] items-center gap-0.5 rounded-md border py-0.5 pr-0.5 pl-2.5 text-xs transition-opacity",
@@ -459,12 +465,28 @@ function PadMark({ n }: { n: number }) {
       <TooltipContent>Jogando junto (jogador {n + 1})</TooltipContent></Tooltip>
   );
 }
-// Pedir para jogar / você está jogando (servidor com a feature "pad")
-function PlayTogether({ liveId, nick }: { liveId: string; nick: string }) {
-  const mine = useApp(s => s.pad.mine), device = useApp(s => s.pad.device), odd = useApp(s => s.pad.odd);
-  if (!canPad()) return null;
-  const playing = mine?.liveId === liveId;
+// Mouse e teclado liberados no PC de quem transmite
+function InputMark({ nick }: { nick: string }) {
   return (
+    <Tooltip><TooltipTrigger asChild><span className="chamfer-sm flex items-center rounded-full border px-1 py-px" style={{ borderColor: cursorColor(nick), color: cursorColor(nick) }}>
+      <Mouse size={13} weight="fill" /></span></TooltipTrigger>
+      <TooltipContent>Usando mouse e teclado</TooltipContent></Tooltip>
+  );
+}
+// Pedir para jogar / você está jogando (servidor com a feature "pad"); mouse e teclado liberados (feature "input")
+function PlayTogether({ liveId, nick }: { liveId: string; nick: string }) {
+  const mine = useApp(s => s.pad.mine), device = useApp(s => s.pad.device), odd = useApp(s => s.pad.odd), input = useApp(s => s.pad.input), me = useApp(s => s.nick);
+  if (!canPad() && !canInput()) return null;
+  const playing = mine?.liveId === liveId;
+  const inputBox = input === liveId && (
+    <div data-slot="input-on" className="chamfer-sm mx-1 mt-2 rounded-md border border-primary/60 bg-primary/10 p-2.5 text-xs">
+      <div className="flex items-center gap-1.5 font-semibold text-foreground"><Mouse size={16} weight="fill" style={{ color: cursorColor(me) }} /> Mouse e teclado no PC de {nick}</div>
+      <p className="mt-1 text-muted-foreground">Passe o mouse em cima do vídeo: sua seta aparece lá nesta cor e o clique e as teclas vão para o jogo. Tire o mouse do vídeo para voltar.</p>
+      <Button variant="secondary" size="sm" className="chamfer-sm mt-2 w-full" onClick={leaveInput}>Parar de usar mouse e teclado</Button>
+    </div>
+  );
+  if (!canPad()) return inputBox || null;
+  return (<>{inputBox}
     <div data-slot="play-together" className={cn("chamfer-sm mx-1 mt-2 rounded-md border p-2.5 text-xs", playing && "border-primary/60 bg-primary/10")}>
       {playing ? <>
         <div className="flex items-center gap-1.5 font-semibold text-foreground"><GameController size={16} weight="fill" className="text-primary" /> Jogando com {nick} · jogador {mine!.slot + 1}</div>
@@ -472,10 +494,10 @@ function PlayTogether({ liveId, nick }: { liveId: string; nick: string }) {
         {odd && <p data-slot="pad-odd" className="mt-1 text-destructive">Esse controle está num modo que o Rustmit não entende (DirectInput). Troque para o modo Xbox / XInput (veja o manual do controle) e aperte um botão.</p>}
         <Button variant="secondary" size="sm" className="chamfer-sm mt-2 w-full" onClick={leavePad}>Parar de jogar</Button>
       </> : <>
-        <p className="text-muted-foreground">Seu controle vira um controle no PC de {nick}.</p>
+        <p className="text-muted-foreground">Seu controle vira um controle no PC de {nick}.{canInput() ? ` ${nick} também pode liberar seu mouse e teclado (jogos simples).` : ""}</p>
         <Button variant="secondary" size="sm" className="chamfer-sm mt-2 w-full" onClick={() => askPad(liveId)}><GameController /> Pedir para jogar</Button>
       </>}
-    </div>
+    </div></>
   );
 }
 
@@ -501,7 +523,7 @@ function RoomPanel() {
             <SectionTitle>Transmitindo</SectionTitle>
             {person(l.room.owner?.nick || l.nick, <LiveBadge small />)}
             <SectionTitle icon={Eye}>Assistindo{lives.length > 1 ? ` ${l.nick}` : ""} · {l.room.viewers.length}</SectionTitle>
-            {l.room.viewers.length ? l.room.viewers.map(v => person(v.nick, v.pad != null && <PadMark n={v.pad} />)) : <p className="px-2 text-xs text-muted-foreground">Só você por enquanto.</p>}
+            {l.room.viewers.length ? l.room.viewers.map(v => person(v.nick, (v.pad != null || v.input) && <span className="flex gap-1">{v.input && <InputMark nick={v.nick} />}{v.pad != null && <PadMark n={v.pad} />}</span>)) : <p className="px-2 text-xs text-muted-foreground">Só você por enquanto.</p>}
             <PlayTogether liveId={l.liveId} nick={l.nick} />
           </React.Fragment>
         ))}

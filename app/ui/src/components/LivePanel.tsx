@@ -1,11 +1,12 @@
 import * as React from "react";
-import { Plus, SlidersHorizontal, StopCircle, X, ChartLineUp, DotsSixVertical, SpeakerSlash, Eye, FunnelSimple, Lightning, GameController } from "@phosphor-icons/react";
+import { Plus, SlidersHorizontal, StopCircle, X, ChartLineUp, DotsSixVertical, SpeakerSlash, Eye, FunnelSimple, Lightning, GameController, Mouse } from "@phosphor-icons/react";
 import { useApp, set } from "@/core/store";
 import { openPicker } from "@/core/session";
 import { stopLive, removeSource, MAX_SOURCES } from "@/core/live";
 import { appChecked, peaks, setAppChecked, setAppVolume } from "@/core/audio";
 import { S, saveSettings } from "@/core/settings";
 import { canPad, canPadSlot, grantPad, dismissAsk, dropReserved, freeSlots, padActive, VIGEM_URL } from "@/core/pad";
+import { canInput, grantInput, inputActive, cursorColor } from "@/core/input";
 import type { Viewer } from "@/core/store";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
@@ -109,8 +110,38 @@ function PadStrip() {
           })}
         </div>
       )}
+      {canInput() && <InputRow viewers={live.viewers} />}
     </div>
   );
+}
+
+// Mouse e teclado (jogos simples): cada pessoa ganha uma seta na cor dela neste PC; o clique dela vira clique de verdade
+function InputRow({ viewers }: { viewers: Viewer[] }) {
+  const any = viewers.some(v => v.input);
+  return (
+    <div data-slot="input-row" className="mt-2 flex flex-wrap items-center gap-1.5 border-t pt-2">
+      <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><Mouse size={15} weight="fill" className="text-primary" /> Mouse e teclado:</span>
+      {viewers.map(v => (
+        <Button key={v.id} data-slot="input-toggle" size="xs" variant={v.input ? "default" : "secondary"} className="chamfer-sm h-6 gap-1.5 pr-2 pl-1 text-xs"
+          title={v.input ? `Tirar o mouse e o teclado de ${v.nick}` : `Liberar o mouse e o teclado para ${v.nick} (a seta aparece na cor da pessoa; bom para jogos simples)`}
+          onClick={() => grantInput(v.id, !v.input)}>
+          <Avatar nick={v.nick} size={16} />
+          <span className="max-w-28 truncate">{v.nick}</span>
+          <InputDot id={v.id} color={cursorColor(v.nick)} on={!!v.input} />
+        </Button>
+      ))}
+      {any && <span className="ml-auto text-[11px] text-muted-foreground"><b className="font-semibold text-foreground">Ctrl+Alt+Backspace</b> tira de todos</span>}
+    </div>
+  );
+}
+// Acende enquanto a pessoa clica/aperta algo (na cor da seta dela)
+function InputDot({ id, color, on }: { id: string; color: string; on: boolean }) {
+  const ref = React.useRef<HTMLSpanElement>(null);
+  React.useEffect(() => {
+    const t = setInterval(() => { if (ref.current) ref.current.style.transform = on && inputActive(id) ? "scale(1.5)" : ""; }, 100);
+    return () => clearInterval(t);
+  }, [id, on]);
+  return <span ref={ref} title="Cor da seta dessa pessoa" className="size-2.5 shrink-0 rounded-full ring-1 ring-white/70 transition-transform" style={{ background: color }} />;
 }
 
 type PadSlotProps = { n: number; v?: Viewer; res?: { slot: number; nick: string }; phys: boolean; real?: number; choose: boolean;
