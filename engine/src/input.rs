@@ -15,9 +15,15 @@
 //   ping <id>                              "ainda estou aqui" (quem segura uma tecla manda a cada 1 s)
 //   off <id>                               solta tudo da pessoa e tira a seta
 //   cut                                    solta tudo de todo mundo e esconde as setas
+//   hookmode <0|1>                         mouse separado: em vez de mexer na seta do Windows, entra no jogo que está no
+//                                          ponto (rustmit_hook.dll, ver gamehook.rs) e manda o mouse e o teclado direto
+//                                          para ele; quem transmite continua com o mouse e o foco livres. Fora de um
+//                                          jogo que aceite, o clique/tecla é ignorado (nunca rouba a seta nem o teclado).
 // `AudioHelper input --capture` deixa as setas aparecerem na captura (prints dos testes).
-// stdout: `ready`. Segurança: sem nada de uma pessoa por 3 s, o que ela segurava é solto (a internet caiu com uma tecla
-// apertada); a tecla Windows é ignorada. Fechar o stdin solta tudo e sai.
+// stdout: `ready`, `hookmode <0|1>`, `hook ok <pid> <exe>` (entrou no jogo), `hook erro <exe> <motivo>` (vale avisar:
+// anticheat, 32 bits, não deixou entrar), `hook pula <exe> <motivo>` (não é jogo, só registro), `hook fim <pid> <exe>`
+// (o jogo fechou). Segurança: sem nada de uma pessoa por 3 s, o que ela segurava é solto (a internet caiu com uma tecla
+// apertada); a tecla Windows é ignorada. Fechar o stdin solta tudo e sai (a DLL sai do jogo sozinha).
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, Write};
 use std::sync::mpsc;
@@ -49,6 +55,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::w;
 
+use crate::gamehook;
 
 const MAX_ID: u32 = 16;
 const STALE: Duration = Duration::from_secs(3);
@@ -294,11 +301,12 @@ struct Who {
     buttons: u8,
     keys: HashSet<(u16, bool)>,
     last: Instant,
+    game: Option<u32>, // mouse separado: pid do jogo em que a seta da pessoa está
 }
 
 impl Who {
     fn new() -> Self {
-        Who { nick: String::new(), color: 0x00d4a03a, win: None, pos: None, buttons: 0, keys: HashSet::new(), last: Instant::now() }
+        Who { nick: String::new(), color: 0x00d4a03a, win: None, pos: None, buttons: 0, keys: HashSet::new(), last: Instant::now(), game: None }
     }
     fn holding(&self) -> bool {
         self.buttons != 0 || !self.keys.is_empty()
@@ -311,9 +319,80 @@ struct St {
     who: HashMap<u32, Who>,
     saved: Option<POINT>,              // onde a seta real estava antes de um clique de alguém
     restore_at: Option<Instant>,
+    hook_on: bool,                     // mouse separado (dentro do jogo)
+    games: HashMap<u32, gamehook::Game>, // jogos com a DLL dentro (pid → pipe)
+    bad: HashSet<u32>,                 // programas em que não dá para entrar (não tenta de novo)
 }
 
 impl St {
+    /// Mouse separado: o jogo no ponto (o alvo, se ele for uma janela e o ponto estiver nela; senão a janela de cima no
+    /// ponto), entrando nele na primeira vez. None = não é jogo / não deixou entrar.
+    fn game_at(&mut self, t: Target, at: (i32, i32)) -> Option<u32> {
+        let (h, pid) = match t {
+            Target::Win(h) if target_rect(t).is_some_and(|r| gamehook::inside(r, at)) => {
+                let mut pid = 0u32;
+                unsafe {
+                    windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(HWND(h as *mut _), Some(&mut pid));
+                }
+                (h, pid)
+            }
+            _ => gamehook::window_at(at.0, at.1).map(|(h, pid)| (h.0 as isize, pid))?,
+        };
+        if pid == 0 || self.bad.contains(&pid) {
+            return None;
+        }
+        if self.games.contains_key(&pid) {
+            return Some(pid);
+        }
+        match gamehook::attach(pid, h) {
+            Ok(g) => {
+                out(&format!("hook ok {pid} {}", g.exe));
+                self.games.insert(pid, g);
+                Some(pid)
+            }
+            Err(f) => {
+                out(&format!("hook {} {} {}", if f.quiet { "pula" } else { "erro" }, f.exe, f.why));
+                self.bad.insert(pid);
+                None
+            }
+        }
+    }
+    /// Manda uma linha para a DLL do jogo; se o jogo fechou, esquece ele
+    fn to_game(&mut self, pid: u32, line: &str) -> bool {
+        let Some(g) = self.games.get_mut(&pid) else { return false };
+        if g.send(line) {
+            return true;
+        }
+        out(&format!("hook fim {pid} {}", g.exe));
+        self.games.remove(&pid);
+        for w in self.who.values_mut() {
+            if w.game == Some(pid) {
+                w.game = None;
+                w.buttons = 0;
+                w.keys.clear();
+            }
+        }
+        false
+    }
+    fn set_hook_mode(&mut self, on: bool) {
+        if on != self.hook_on {
+            // solta o que estava apertado pelo caminho antigo antes de trocar
+            let ids: Vec<u32> = self.who.keys().copied().collect();
+            for id in ids {
+                self.release_all(id);
+            }
+            self.hook_on = on;
+            for w in self.who.values_mut() {
+                w.game = None;
+            }
+            if !on {
+                self.games.clear(); // fecha os pipes: a DLL sai de cada jogo
+            }
+        }
+        self.bad.clear();
+        out(&format!("hookmode {}", on as u8));
+    }
+
     fn grabbing(&self) -> bool {
         self.who.values().any(|w| w.buttons != 0)
     }
@@ -334,6 +413,20 @@ impl St {
     }
     fn release_all(&mut self, id: u32) {
         let Some(w) = self.who.get_mut(&id) else { return };
+        if self.hook_on {
+            // mouse separado: o que a pessoa segura está dentro do jogo (fora de jogo nada é apertado)
+            let (x, y) = w.pos.unwrap_or((0, 0));
+            let mut lines: Vec<String> = (0..3).filter(|b| w.buttons & (1 << b) != 0).map(|b| format!("b {b} 0 {x} {y}")).collect();
+            lines.extend(w.keys.iter().map(|&(sc, ext)| format!("k {sc} {} 0", ext as u8)));
+            w.buttons = 0;
+            w.keys.clear();
+            if let Some(pid) = w.game {
+                for l in lines {
+                    self.to_game(pid, &l);
+                }
+            }
+            return;
+        }
         let mut ins = Vec::new();
         for b in 0..3 {
             if w.buttons & (1 << b) != 0 {
@@ -381,9 +474,16 @@ impl St {
             }
             return;
         }
+        if p.first() == Some(&"hookmode") {
+            self.set_hook_mode(p.get(1) == Some(&"1"));
+            return;
+        }
         let Some(id) = p.get(1).and_then(|x| x.parse::<u32>().ok()).filter(|&i| i < MAX_ID) else { return };
-        let w = self.who.entry(id).or_insert_with(Who::new);
-        w.last = Instant::now();
+        self.who.entry(id).or_insert_with(Who::new).last = Instant::now();
+        if self.hook_on && self.handle_hook(id, &p) {
+            return;
+        }
+        let Some(w) = self.who.get_mut(&id) else { return };
         match (p[0], p.len()) {
             ("who", n) if n >= 4 => {
                 if let Some(c) = parse_color(p[2]) {
@@ -422,7 +522,7 @@ impl St {
                     }
                     o.shown = true;
                 }
-                if w.buttons != 0 {
+                if w.buttons != 0 && !self.hook_on {
                     send(&[mouse(MOUSE_EVENT_FLAGS(0), Some(at), 0)]);
                 }
             }
@@ -472,6 +572,72 @@ impl St {
             ("ping", _) => {}
             ("off", _) => self.drop_who(id),
             _ => {}
+        }
+    }
+
+    /// Mouse separado: m/b/wh/k vão para a DLL do jogo em que a seta da pessoa está (true = já tratado; o "m" continua
+    /// no caminho normal só para desenhar a seta). Fora de um jogo, clique, roda e tecla são ignorados.
+    fn handle_hook(&mut self, id: u32, p: &[&str]) -> bool {
+        match (p[0], p.len()) {
+            ("m", 5) => {
+                let (Some(t), Ok(nx), Ok(ny)) = (parse_target(p[2]), p[3].parse::<f64>(), p[4].parse::<f64>()) else { return true };
+                if !nx.is_finite() || !ny.is_finite() {
+                    return true;
+                }
+                let Some(r) = target_rect(t) else { return true };
+                let at = map_point(r, nx, ny);
+                let game = self.game_at(t, at);
+                let Some(w) = self.who.get(&id) else { return true };
+                if w.game != game && w.holding() {
+                    self.release_all(id); // saiu do jogo segurando algo: solta lá
+                }
+                if let Some(w) = self.who.get_mut(&id) {
+                    w.game = game;
+                }
+                if let Some(pid) = game {
+                    self.to_game(pid, &format!("m {} {}", at.0, at.1));
+                }
+                false
+            }
+            ("b", 4) => {
+                let (Ok(b), Ok(d)) = (p[2].parse::<usize>(), p[3].parse::<u8>()) else { return true };
+                let Some(w) = self.who.get_mut(&id) else { return true };
+                let (Some(pid), Some((x, y))) = (w.game, w.pos) else { return true };
+                if b > 2 {
+                    return true;
+                }
+                let bit = 1u8 << b;
+                if (d == 1) == (w.buttons & bit != 0) {
+                    return true; // já estava assim
+                }
+                w.buttons ^= bit;
+                self.to_game(pid, &format!("b {b} {} {x} {y}", (d == 1) as u8));
+                true
+            }
+            ("wh", 3) => {
+                let Ok(d) = p[2].parse::<i32>() else { return true };
+                let Some(w) = self.who.get(&id) else { return true };
+                let (Some(pid), Some((x, y))) = (w.game, w.pos) else { return true };
+                self.to_game(pid, &format!("wh {} {x} {y}", d.clamp(-1200, 1200)));
+                true
+            }
+            ("k", 5) => {
+                let (Ok(sc), Ok(ext), Ok(d)) = (p[2].parse::<u16>(), p[3].parse::<u8>(), p[4].parse::<u8>()) else { return true };
+                let ext = ext == 1;
+                if sc == 0 || sc > 0xff || blocked_key(sc, ext) {
+                    return true;
+                }
+                let Some(w) = self.who.get_mut(&id) else { return true };
+                let Some(pid) = w.game else { return true };
+                if d == 1 {
+                    w.keys.insert((sc, ext));
+                } else if !w.keys.remove(&(sc, ext)) {
+                    return true;
+                }
+                self.to_game(pid, &format!("k {sc} {} {}", ext as u8, (d == 1) as u8));
+                true
+            }
+            _ => false,
         }
     }
 
@@ -534,6 +700,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             }
         }
     });
+    gamehook::clean_temp();
     out("ready");
     let mut st = St { capture: args.iter().any(|a| a == "--capture"), ..Default::default() };
     let mut last_top = Instant::now();

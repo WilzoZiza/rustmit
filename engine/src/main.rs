@@ -6,7 +6,8 @@
 //   AudioHelper cursor [--restore]                   seta transparente quando um jogo esconde o cursor
 //   AudioHelper video --rect x,y,w,h ...             tela pela placa de vídeo direto para o servidor (ver video.rs)
 //   AudioHelper pad                                  controles virtuais de Xbox para quem joga junto (ver pad.rs)
-//   AudioHelper input                                mouse (seta própria) e teclado de quem joga junto (ver input.rs)
+//   AudioHelper input                                mouse (seta própria) e teclado de quem joga junto (ver input.rs;
+//                                                    mouse separado: gamehook.rs + hook/ = rustmit_hook.dll)
 //
 // O executável continua se chamando AudioHelper.exe para o app antigo/novo não perceber a troca.
 #![allow(clippy::missing_safety_doc)]
@@ -16,6 +17,7 @@ mod convert;
 mod cursor;
 mod dup;
 mod encoder;
+mod gamehook;
 mod input;
 mod lister;
 mod pad;

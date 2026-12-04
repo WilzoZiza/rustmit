@@ -9,7 +9,7 @@
     "build:renderer": "npm run copy:server && vite build",
     "start": "npm run build:renderer && electron .",
     "dist": "npm run build:renderer && electron-builder --win nsis",
-    "build:engine": "cd ../engine && cargo build --release && node -e \"require('fs').copyFileSync('target/release/AudioHelper.exe','../app/resources/audio-helper/AudioHelper.exe')\"",
+    "build:engine": "cd ../engine && cargo build --release --workspace && node -e \"const fs=require('fs');for(const f of ['AudioHelper.exe','rustmit_hook.dll'])fs.copyFileSync('target/release/'+f,'../app/resources/audio-helper/'+f)\"",
     "copy:server": "node -e \"require('fs').copyFileSync('../server/server.js','embedded-server.js')\""
   },
   "dependencies": {

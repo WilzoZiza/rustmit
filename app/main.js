@@ -329,7 +329,7 @@ ipcMain.handle("settings:set", (_e, patch) => {
   writeSettings(s); if ("hideGameCursor" in patch) syncCursorGuard(); return s; });
 ipcMain.handle("app:info", () => ({ name: NAME, version: app.getVersion(), pid: process.pid, autotest: process.env.TRANSMITADA_AUTOTEST || "",
   autotestServer: process.env.TRANSMITADA_SERVER || "", autotestPassword: process.env.TRANSMITADA_PASSWORD || "", autotestSrc: process.env.TRANSMITADA_SRC || "screen", autotestPadSecs: Number(process.env.TRANSMITADA_PAD_SECS) || 0, autotestNick: process.env.TRANSMITADA_NICK || "",
-  autotestNative: process.env.TRANSMITADA_NATIVE === "1" }));
+  autotestNative: process.env.TRANSMITADA_NATIVE === "1", autotestHook: process.env.TRANSMITADA_INPUT_HOOK === "1" }));
 ipcMain.on("log", (_e, ...a) => console.log("[renderer]", ...a));
 ipcMain.handle("clipboard:write", (_e, text) => { clipboard.writeText(String(text)); return true; });
 
@@ -679,9 +679,11 @@ ipcMain.on("pad:cmd", (_e, line) => { if (padProc) try { padProc.stdin.write(lin
 app.on("before-quit", stopPad);
 
 // ------------------------------------------------------------ Jogar junto: mouse e teclado (jogos simples)
-// "AudioHelper input": cada pessoa liberada ganha uma seta própria com o apelido neste PC (fora da captura) e o clique
+// "AudioHelper input": cada pessoa liberada ganha uma seta própria na cor dela neste PC (fora da captura) e o clique
 // dela vira clique de verdade no ponto. A interface manda "m <n> <id da fonte> <x> <y>" e aqui o id da fonte vira o
 // alvo do helper (janela ou retângulo do monitor em pixels físicos). Ctrl+Alt+Backspace tira o mouse/teclado de todos.
+// "hookmode 1" (mouse separado): o helper põe a rustmit_hook.dll (ao lado dele) no jogo e o mouse/teclado vão direto
+// para o jogo, sem mexer na seta e no foco de quem transmite.
 const INPUT_CUT = "Control+Alt+Backspace";
 let inputProc = null;
 const inputTargets = new Map();   // id da fonte → { t: alvo, at: quando calculou }
@@ -740,7 +742,7 @@ ipcMain.on("input:cmd", (_e, line) => {
     const p = line.split(" ");
     const t = inputTarget(p[2]); if (!t) return;
     p[2] = t; line = p.join(" ");
-  } else if (line.startsWith("who ") || line.startsWith("off ")) console.log("[mouse]", line);
+  } else if (line.startsWith("who ") || line.startsWith("off ") || line.startsWith("hookmode ")) console.log("[mouse]", line);
   try { inputProc.stdin.write(line + "\n"); } catch {}
 });
 app.on("before-quit", stopInput);

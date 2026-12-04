@@ -6,7 +6,8 @@ import { stopLive, removeSource, MAX_SOURCES } from "@/core/live";
 import { appChecked, peaks, setAppChecked, setAppVolume } from "@/core/audio";
 import { S, saveSettings } from "@/core/settings";
 import { canPad, canPadSlot, grantPad, dismissAsk, dropReserved, freeSlots, padActive, VIGEM_URL } from "@/core/pad";
-import { canInput, grantInput, inputActive, cursorColor } from "@/core/input";
+import { canInput, grantInput, inputActive, cursorColor, hook, onHook } from "@/core/input";
+import { Switch } from "@/components/ui/switch";
 import type { Viewer } from "@/core/store";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
@@ -116,8 +117,11 @@ function PadStrip() {
 }
 
 // Mouse e teclado (jogos simples): cada pessoa ganha uma seta na cor dela neste PC; o clique dela vira clique de verdade
+// (a seta real pula até lá) ou, com o "Mouse separado", vai direto para dentro do jogo (a seta real fica livre)
 function InputRow({ viewers }: { viewers: Viewer[] }) {
   const any = viewers.some(v => v.input);
+  const separate = useApp(s => !!s.settings.inputHook);
+  const game = React.useSyncExternalStore(onHook, () => hook.game);
   return (
     <div data-slot="input-row" className="mt-2 flex flex-wrap items-center gap-1.5 border-t pt-2">
       <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><Mouse size={15} weight="fill" className="text-primary" /> Mouse e teclado:</span>
@@ -130,6 +134,11 @@ function InputRow({ viewers }: { viewers: Viewer[] }) {
           <InputDot id={v.id} color={cursorColor(v.nick)} on={!!v.input} />
         </Button>
       ))}
+      <label data-slot="input-hook" className="flex cursor-pointer items-center gap-1.5 text-xs"
+        title={"Ligado: o mouse e o teclado de quem joga entram direto no jogo (como no Mewgenics) e a sua seta, o seu teclado e o foco continuam livres; dá para usar o PC enquanto a pessoa joga. Não entra em jogo com anticheat.\nDesligado: a sua seta pula até o ponto do clique da pessoa e volta."}>
+        <Switch size="sm" checked={separate} onCheckedChange={v => saveSettings({ inputHook: !!v })} />
+        <span>Mouse separado{separate && game && <span className="text-muted-foreground"> · {game.replace(/\.exe$/i, "")}</span>}</span>
+      </label>
       {any && <span className="ml-auto text-[11px] text-muted-foreground"><b className="font-semibold text-foreground">Ctrl+Alt+Backspace</b> tira de todos</span>}
     </div>
   );

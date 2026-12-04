@@ -31,7 +31,7 @@ resolução nativa até ~120 fps, servidor próprio (SFU) e atualização autom�
 | `app/ui/` | Interface React + Vite + Tailwind 4 + shadcn/Dice UI + Phosphor (build → `app/renderer-dist/`) |
 | `app/ui/src/core/` | Lógica sem tela: `conn` (WebSocket/login HMAC), `live` (transmitir, várias telas), `watch` (assistir, liga/desliga telas), `audio` (mixer), `session` (login, hospedar, seletor, atalho, update), `theme`, `settings`, `store` (zustand), `autotest` |
 | `app/ui/src/components/` | Telas; `components/ui/` são componentes do shadcn/Dice UI (copiados pelo CLI) |
-| `engine/` | **Rust** (crate `windows`): gera o `AudioHelper.exe` usado pelo app. `list`/`watch`/`capture <pid>`/`cursor` (mesma linha de comando do antigo C#) e `video` (motor leve: DXGI → H.264 da placa → RTP para o mediasoup), `pad` (controles virtuais) e `input` (setas e mouse/teclado de quem joga junto) |
+| `engine/` | **Rust** (crate `windows`): gera o `AudioHelper.exe` usado pelo app. `list`/`watch`/`capture <pid>`/`cursor` (mesma linha de comando do antigo C#) e `video` (motor leve: DXGI → H.264 da placa → RTP para o mediasoup), `pad` (controles virtuais) e `input` (setas e mouse/teclado de quem joga junto). `engine/hook/` = `rustmit_hook.dll` (mouse separado: entra no jogo) |
 | `audio-helper/` | C# (.NET 8) antigo, substituído pelo `engine/` (fica de referência; não vai mais para o instalador) |
 | `server/server.js` | Servidor (Node + mediasoup): login, presença, SFU. O app embute uma cópia (`app/embedded-server.js`, gerada no build) |
 | `server/deploy/install.sh` | Instalação numa VPS Ubuntu (ver `GUIA-SERVIDOR.md`) |
@@ -42,9 +42,9 @@ npm run build:renderer          # copia o server.js e compila a interface (vite)
 npx tsc --noEmit -p tsconfig.json   # checar tipos (os erros em components/ui/ podem ser ignorados)
 ./node_modules/electron/dist/electron.exe . --profile=teste   # rodar em perfil separado
 ```
-- Helper (Rust): `npm run build:engine` (em `app/`; precisa do `cargo` em `~/.cargo/bin`) compila o `engine/` e copia o
-  `AudioHelper.exe` para `app/resources/audio-helper` (feche instâncias do app antes: o .exe fica travado).
-  Testes: `cd engine && cargo test --release`. `app/resources/` fica fora do git e é a mesma pasta na `main`: voltando
+- Helper (Rust): `npm run build:engine` (em `app/`; precisa do `cargo` em `~/.cargo/bin`) compila o workspace `engine/`
+  e copia o `AudioHelper.exe` e a `rustmit_hook.dll` para `app/resources/audio-helper` (feche instâncias do app antes: o
+  .exe fica travado). Testes: `cd engine && cargo test --release --workspace`. `app/resources/` fica fora do git e é a mesma pasta na `main`: voltando
   de lá, rodar o `build:engine` de novo (a main põe o AudioHelper em C# ali; o `pad-helper` dela não entra no instalador daqui).
 - O repositório é LF: Python no Windows reescreve o arquivo inteiro com CRLF (abrir com `newline=""` ou em binário).
 - Instalador: gerar no **C:** (o D: já ficou cheio):
@@ -78,7 +78,9 @@ teclado: o `inputhost` libera todo mundo que entra; o `inputview` põe a seta no
 direito, roda, digita "oi", arrasta e sai; um 2º `inputview` com "2" no `TRANSMITADA_NICK` fica parado mais abaixo e
 os dois logam a seta do outro. Os cliques caem no meio do monitor principal: abrir antes uma janela de teste por cima
 (TopMost) que registra cliques/teclas. `TRANSMITADA_INPUT_CAPTURE=1` no host deixa as setas aparecerem na captura e nos
-prints; log `MOUSE` e `[mouse]`), `theater`, `picker`, `livepicker`, `settings`, `themeedit`, `home`, `fpsbench`, `hostserver`.
+prints; log `MOUSE` e `[mouse]`; `TRANSMITADA_INPUT_HOOK=1` no `inputhost` liga o "Mouse separado": no lugar da janela
+de teste, rodar o jogo falso `engine/target/release/examples/fakegame.exe <log> <segundos>` (`cargo build --release -p
+rustmit-hook --example fakegame`), que registra o que chega, a seta que o jogo vê, o foco e a seta real), `theater`, `picker`, `livepicker`, `settings`, `themeedit`, `home`, `fpsbench`, `hostserver`.
 - `TRANSMITADA_NATIVE=1` faz o `host`/`multihost`/`restart`/`alter` transmitir a tela principal pelo motor leve.
 - Com `TRANSMITADA_AUTOTEST` a janela abre centralizada no monitor principal (o usuário usa o outro enquanto testa).
 - `TRANSMITADA_SHOT=<pasta>` salva prints (`T.shot("nome")` no autotest). `TRANSMITADA_ANIM=1` abre uma janela de
@@ -320,3 +322,22 @@ prints; log `MOUSE` e `[mouse]`), `theater`, `picker`, `livepicker`, `settings`,
   por tela (`sp` = v0..v3); o `main.js` traduz o id da fonte no alvo (`w:<hwnd>` = `DWMWA_EXTENDED_FRAME_BOUNDS`, monitor =
   `r:` em pixels físicos). **Ctrl+Alt+Backspace** (atalho global enquanto o helper está aberto) tira de todos. Injeção
   não funciona em janela de administrador (UIPI) nem em jogo com anticheat que ignora entrada injetada.
+- Mouse separado (Rustmit 1.0.4+, chave "Mouse separado" na linha "Mouse e teclado", `settings.inputHook`, desligado por
+  padrão): o mouse e o teclado de quem joga não mexem na seta, no teclado nem no foco de quem transmite. Técnica do
+  **Bapsec** (código de um amigo do usuário para jogar Mewgenics a dois; não versionado aqui): o `input` recebe
+  `hookmode 1`, acha o jogo no ponto (o alvo `w:` ou a janela de cima no ponto, `gamehook::window_at`) e injeta a
+  `rustmit_hook.dll` (`engine/hook/`, cópia com nome único em `%TEMP%`, `CreateRemoteThread` + `LoadLibraryW`). A DLL troca
+  na IAT do .exe e das DLLs da pasta do jogo `GetForegroundWindow`/`GetFocus`/`GetActiveWindow`/`GetCursorPos`/
+  `SetCursorPos`/`GetAsyncKeyState`/`GetKeyState`/`GetKeyboardState`/`ClipCursor`/`SetCapture`/`SetForegroundWindow`/
+  `SetFocus`/`SetActiveWindow` (o jogo se acha sempre em foco e lê a seta/teclas "virtuais"), subclassa a janela e
+  entrega WM_MOUSEMOVE/botões/roda/WM_KEYDOWN + WM_CHAR (gerado com `ToUnicode` pelo layout deste PC) direto na window
+  proc. Eventos por pipe `\\.\pipe\rustmit-hook-<pid>` (linhas `win`/`m`/`b`/`wh`/`k`/`r`, pixels físicos; a DLL converte
+  pelo DPI do jogo). Quem joga junto tem prioridade no mouse do jogo por 1 s depois de mexer; entrada real com o jogo fora
+  do primeiro plano é descartada. Pipe fechado (helper saiu, chave desligada) → solta tudo, desfaz a IAT/subclasse e a DLL
+  sai do jogo. Recusa (`gamehook::refuse`): apps que não são jogo (lista `NOT_GAMES`, pasta do Windows, sem
+  OpenGL/Direct3D/Vulkan carregado) em silêncio (`hook pula`); **anticheat** (módulo ou pasta ao lado do .exe: EAC,
+  BattlEye, Vanguard...), 32 bits e falha ao entrar com aviso (`hook erro` → toast). Fora de um jogo aceito o clique/tecla
+  é ignorado (nunca volta a roubar a seta). Testado com o jogo falso (seta real parada, foco falso, cliques, roda,
+  arrastar, "oi", Shift+A); **falta testar no Mewgenics de verdade**. Só serve para jogo que lê a entrada pelo USER32
+  (como o SDL3 do Mewgenics); Raw Input/DirectInput ainda não. Logs: `[mouse] hook ok|erro|pula|fim` e
+  `%TEMP%\rustmit_hook.log` (da DLL). Ainda não está no Transmit (main).

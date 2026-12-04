@@ -5,11 +5,35 @@
 //
 // Quem assiste: com o mouse em cima do vídeo de quem liberou, a posição (0..1 do vídeo, por tela v0..v3), os botões, a
 // roda e as teclas (scancodes) vão pelo "in" (sem resposta). Tirar o mouse do vídeo solta tudo e devolve o teclado.
+//
+// Mouse separado (settings.inputHook, chave na linha "Mouse e teclado"): em vez de a seta real pular, o helper põe a
+// rustmit_hook.dll no jogo e o mouse/teclado de quem joga vão direto para ele; quem transmite continua com a seta, o
+// teclado e o foco livres (técnica do Bapsec, do amigo do usuário, feita para o Mewgenics). Só em jogo sem anticheat.
 import { conn } from "./conn";
 import { get, setPad, useApp } from "./store";
 import { T, log, toast } from "./util";
 
 export const canInput = () => !!conn.me?.features?.includes?.("input");
+export const hookWanted = () => !!(get().settings.inputHook || get().appInfo?.autotestHook);
+
+// Em que jogo a DLL está agora (a chave mostra o nome)
+export const hook = { game: "" };
+const hookListeners = new Set<() => void>();
+export const onHook = (f: () => void) => { hookListeners.add(f); return () => { hookListeners.delete(f); }; };
+const hookEmit = (game: string) => { hook.game = game; hookListeners.forEach(f => f()); };
+T.onInputMsg?.((l: string) => {
+  const p = l.split(" ");
+  if (p[0] !== "hook") return;
+  const exe = p.slice(3).join(" ");
+  if (p[1] === "ok") {
+    hookEmit(exe);
+    toast(`Mouse separado no ${exe}: a sua seta e o seu teclado continuam livres.`, 5000, "success");
+  } else if (p[1] === "erro") {
+    // "hook erro <exe> <motivo>" (o nome do .exe pode ter espaço)
+    const m = l.match(/^hook erro (.+?\.exe) (.*)$/i);
+    toast(m ? `O mouse separado não funciona no ${m[1]}: ${m[2]}.` : `O mouse separado não funcionou: ${p.slice(2).join(" ")}.`, 7000, "error");
+  } else if (p[1] === "fim" && hook.game === exe) hookEmit("");
+});
 
 // Cor da seta de cada pessoa (igual em todo mundo: vem do apelido)
 const PALETTE = ["#3fd17a", "#f0a73a", "#4aa8ff", "#ff5c8a", "#b07cff", "#2fd4d4", "#ff7a45", "#c8d43f"];
@@ -25,7 +49,7 @@ const ids = new Map<string, number>();     // pessoa → número da seta no help
 const lastIn = new Map<string, number>();  // última vez que a pessoa clicou/apertou algo (pontinho da HUD)
 export const inputActive = (id: string) => performance.now() - (lastIn.get(id) || -1e9) < 250;
 
-T.onInputEnded?.((code: number) => { log("[mouse] helper fechou:", code); started = false; ids.clear(); });
+T.onInputEnded?.((code: number) => { log("[mouse] helper fechou:", code); started = false; ids.clear(); hookEmit(""); });
 T.onInputCut?.(() => {
   const on = (get().live?.viewers || []).filter(v => v.input);
   for (const v of on) grantInput(v.id, false);
@@ -34,7 +58,11 @@ T.onInputCut?.(() => {
 
 function syncHost() {
   const want = (get().live?.viewers || []).filter(v => v.input);
-  if (want.length && !started) { started = true; T.inputStart?.().catch((e: any) => { started = false; log("[mouse] não abriu:", e.message); }); }
+  if (want.length && !started) {
+    started = true;
+    T.inputStart?.().catch((e: any) => { started = false; log("[mouse] não abriu:", e.message); });
+    T.inputCmd(`hookmode ${hookWanted() ? 1 : 0}`);
+  }
   for (const [id, n] of ids) if (!want.some(v => v.id === id)) { T.inputCmd(`off ${n}`); ids.delete(id); lastIn.delete(id); }
   for (const v of want) if (!ids.has(v.id)) {
     const used = new Set(ids.values());
@@ -43,7 +71,7 @@ function syncHost() {
     ids.set(v.id, n);
     T.inputCmd(`who ${n} ${cursorColor(v.nick).slice(1)} ${v.nick}`);
   }
-  if (!want.length && started) { started = false; ids.clear(); T.inputStop?.(); }
+  if (!want.length && started) { started = false; ids.clear(); T.inputStop?.(); hookEmit(""); }
 }
 
 export async function grantInput(id: string, on: boolean) {
@@ -144,7 +172,11 @@ conn.on("cursor", (d: any) => {
 // ------------------------------------------------------------------ limpeza
 useApp.subscribe((st, prev) => {
   if (st.live?.viewers !== prev.live?.viewers) syncHost();
-  if (!st.live && prev.live && started) { started = false; ids.clear(); T.inputStop?.(); }
+  if (!st.live && prev.live && started) { started = false; ids.clear(); T.inputStop?.(); hookEmit(""); }
+  if (!!st.settings.inputHook !== !!prev.settings.inputHook && started) {
+    T.inputCmd(`hookmode ${hookWanted() ? 1 : 0}`);
+    if (!hookWanted()) hookEmit("");
+  }
   const mine = st.pad.input;
   if (mine && !st.watch?.lives.some(x => x.liveId === mine)) { releaseAll(mine); setPad({ input: null }); }
   // setas de quem saiu ou perdeu o mouse/teclado somem
