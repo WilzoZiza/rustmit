@@ -280,4 +280,6 @@ tela inicial; "Baixar pacote" de `TRANSMITADA_SOUNDS_PACK_URL`; log `PACOTE`), `
   (controle falso, não depende de foco). O controle virtual entra **depois** dos controles já ligados no PC de quem
   transmite (com o receptor USB do 8BitDo plugado ele foi o slot 1 do XInput) e jogo de 1 jogador (ex.: Bayonetta) só lê
   o jogador 1: quem transmite precisa desconectar o próprio controle antes de liberar. O "jogador N" da interface é a
-  ordem entre os amigos, não o número no Windows (o `get_user_index` do ViGEm respondeu 0 com o controle no slot 1).
+  ordem entre os amigos, não o número no Windows (o `get_user_index` do ViGEm respondeu 0 com o controle no slot 1, e 0
+  para os dois controles com 2 pessoas jogando: não confiar nele). **Confirmado num jogo** com 2 amigos pela internet
+  (Transmit 1.4.2, 04/12/2026). No Transmit o pad vem do `PadHelper.exe` (`npm run build:pad`); aqui do `AudioHelper`.
