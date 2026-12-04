@@ -243,3 +243,9 @@ tela inicial; "Baixar pacote" de `TRANSMITADA_SOUNDS_PACK_URL`; log `PACOTE`), `
   botões/eixos fora do lugar (analógico parado = "todo para cima"): o app não manda nada e pede o modo Xbox/XInput
   (`pad.odd`). O controle só aparece na Gamepad API depois de um botão com a janela em foco. Teste com controle de
   verdade: autotest `padreal` (60 s logando `PAD real`; o `padhost` com `TRANSMITADA_PAD_FAKE=1` loga `got <n> <botões> lt= rt=`).
+  `TRANSMITADA_PAD_SECS` alonga o `padreal`/`padview`. O Chromium só entrega o controle com a janela de quem assiste
+  em foco (no teste no mesmo PC a leitura parou ao clicar no jogo): para testar um jogo no mesmo PC usar o `padview`
+  (controle falso, não depende de foco). O controle virtual entra **depois** dos controles já ligados no PC de quem
+  transmite (com o receptor USB do 8BitDo plugado ele foi o slot 1 do XInput) e jogo de 1 jogador (ex.: Bayonetta) só lê
+  o jogador 1: quem transmite precisa desconectar o próprio controle antes de liberar. O "jogador N" da interface é a
+  ordem entre os amigos, não o número no Windows (o `get_user_index` do ViGEm respondeu 0 com o controle no slot 1).
