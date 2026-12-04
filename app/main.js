@@ -328,7 +328,7 @@ ipcMain.handle("settings:set", (_e, patch) => {
   for (const k of Object.keys(patch)) if (patch[k] === null) delete s[k];   // null apaga a chave
   writeSettings(s); if ("hideGameCursor" in patch) syncCursorGuard(); return s; });
 ipcMain.handle("app:info", () => ({ name: NAME, version: app.getVersion(), pid: process.pid, autotest: process.env.TRANSMITADA_AUTOTEST || "",
-  autotestServer: process.env.TRANSMITADA_SERVER || "", autotestPassword: process.env.TRANSMITADA_PASSWORD || "", autotestSrc: process.env.TRANSMITADA_SRC || "screen", autotestPadSecs: Number(process.env.TRANSMITADA_PAD_SECS) || 0,
+  autotestServer: process.env.TRANSMITADA_SERVER || "", autotestPassword: process.env.TRANSMITADA_PASSWORD || "", autotestSrc: process.env.TRANSMITADA_SRC || "screen", autotestPadSecs: Number(process.env.TRANSMITADA_PAD_SECS) || 0, autotestNick: process.env.TRANSMITADA_NICK || "",
   autotestNative: process.env.TRANSMITADA_NATIVE === "1" }));
 ipcMain.on("log", (_e, ...a) => console.log("[renderer]", ...a));
 ipcMain.handle("clipboard:write", (_e, text) => { clipboard.writeText(String(text)); return true; });
@@ -649,7 +649,7 @@ let padProc = null;
 function startPad() {
   if (padProc) return true;
   if (!fs.existsSync(helperExe())) throw new Error("AudioHelper não encontrado");
-  const proc = spawn(helperExe(), process.env.TRANSMITADA_PAD_FAKE ? ["pad", "--fake"] : ["pad"], { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+  const proc = spawn(helperExe(), process.env.TRANSMITADA_PAD_FAKE ? ["pad", "--fake", ...process.env.TRANSMITADA_PAD_FAKE.split(",")] : ["pad"], { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
   padProc = proc;
   let buf = "";
   proc.stdout.setEncoding("utf8");

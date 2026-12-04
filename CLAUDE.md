@@ -68,7 +68,10 @@ antiga junto: ele precisa cair e não voltar), `appmix` (com um `host`: confere 
 mixer pela seta, mexe no volume e tira prints `mixer*`; log `APPMIX`; o som de quem assiste fica mudo no autotest; dá para
 juntar um `viewer` do app instalado antigo com `--mute-audio` para conferir que ele recebe a mixagem), `padhost` + `padview` (jogar junto: o `padhost` transmite e
 libera quem pedir; o `padview` usa um controle falso da Gamepad API, pede, aperta o A e sai; rodar o `padhost` com
-`TRANSMITADA_PAD_FAKE=1` para o helper fingir o driver; logs `PAD` e `[controle] got/rumble`), `soundspack` (começa na
+`TRANSMITADA_PAD_FAKE=1` para o helper fingir o driver; logs `PAD` e `[controle] got/rumble`), `padslots` (números fixos:
+rodar com `TRANSMITADA_PAD_FAKE=1,p0` (finge um controle do PC no jogador 1) e dois `padview` com `TRANSMITADA_NICK`
+diferentes; o 1º vira jogador 3, o 2º jogador 2, depois trocam; derrubar um `padview` (timeout) e abrir de novo com o mesmo
+apelido testa o lugar guardado; log `PADSLOT`, prints `pad-hud`/`pad-guardado`/`pad-voltou`), `soundspack` (começa na
 tela inicial; "Baixar pacote" de `TRANSMITADA_SOUNDS_PACK_URL`; log `PACOTE`), `theater`, `picker`, `livepicker`, `settings`, `themeedit`, `home`, `fpsbench`, `hostserver`.
 - `TRANSMITADA_NATIVE=1` faz o `host`/`multihost`/`restart`/`alter` transmitir a tela principal pelo motor leve.
 - Com `TRANSMITADA_AUTOTEST` a janela abre centralizada no monitor principal (o usuário usa o outro enquanto testa).
@@ -279,7 +282,20 @@ tela inicial; "Baixar pacote" de `TRANSMITADA_SOUNDS_PACK_URL`; log `PACOTE`), `
   em foco (no teste no mesmo PC a leitura parou ao clicar no jogo): para testar um jogo no mesmo PC usar o `padview`
   (controle falso, não depende de foco). O controle virtual entra **depois** dos controles já ligados no PC de quem
   transmite (com o receptor USB do 8BitDo plugado ele foi o slot 1 do XInput) e jogo de 1 jogador (ex.: Bayonetta) só lê
-  o jogador 1: quem transmite precisa desconectar o próprio controle antes de liberar. O "jogador N" da interface é a
-  ordem entre os amigos, não o número no Windows (o `get_user_index` do ViGEm respondeu 0 com o controle no slot 1, e 0
-  para os dois controles com 2 pessoas jogando: não confiar nele). **Confirmado num jogo** com 2 amigos pela internet
+  o jogador 1: quem transmite precisa desconectar o próprio controle antes de liberar. Não confiar no `get_user_index`
+  do ViGEm (respondeu 0 para dois controles ao mesmo tempo). **Confirmado num jogo** com 2 amigos pela internet
   (Transmit 1.4.2, 04/12/2026). No Transmit o pad vem do `PadHelper.exe` (`npm run build:pad`); aqui do `AudioHelper`.
+- Jogar junto, números fixos (Rustmit 1.0.2+, feature `padslot` do servidor): o "jogador N" da HUD é o índice N-1 do
+  XInput de verdade. O Windows dá a um controle novo o **menor índice livre**; o helper (`plug` em `engine/src/pad.rs`)
+  ocupa os índices livres antes do pedido com controles temporários, liga o de verdade e tira os temporários (testado
+  com o driver real: pedir 3, 1, 2, tirar o 1 e pedir de novo cai sempre no número certo). O índice que ele ganhou é
+  achado por uma assinatura no analógico direito (rx = 4321+n, ry = -4321, dentro da zona morta) lida pelo
+  `XInputGetState`; tem que reenviar a assinatura até aparecer (logo depois do `wait_ready` o driver descarta o estado).
+  O helper manda `xi a b c d` (a cada 1 s, só quando muda: `-` vazio, `p` controle deste PC, `n` o nosso) e abre assim
+  que alguém está na sala (a HUD mostra "Controle deste PC" antes de liberar). Cada número é um controle virtual fixo:
+  trocar alguém de número é só o servidor mudar quem dirige qual (`padGrant { slot }`; número de outra pessoa que joga =
+  as duas trocam; quem ainda não joga não toma o lugar de ninguém). Quem **some da sala jogando** (caiu, fechou) deixa o
+  lugar guardado (`pad.reserved`, o controle continua ligado e o jogo não percebe) e volta para ele sozinho ao entrar de
+  novo com o mesmo apelido; "Parar de jogar"/"Tirar" não guardam. O último número de cada apelido fica em
+  `settings.padSlots` (o "Liberar" do aviso usa ele se estiver livre). HUD: `PadStrip`/`PadSlot` no `LivePanel.tsx`
+  (pontinho acende com o controle fora do repouso, `padActive`).

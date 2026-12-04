@@ -22,7 +22,10 @@ export type Room = { owner: { nick: string }; viewers: Viewer[] };
 export type Viewer = { id: string; nick: string; pad?: number | null };
 // Jogar junto: driver = situação dos controles virtuais deste PC (quem transmite), asks = pedidos para jogar,
 // mine = você foi liberado numa transmissão, device = nome do controle encontrado neste PC (quem joga)
-export type PadState = { driver: "" | "ok" | "missing"; asks: { id: string; nick: string }[]; mine: null | { liveId: string; slot: number }; device: string; odd: boolean };
+// Quem transmite: xi = quem ocupa cada número do XInput neste PC ("-" vazio, "p" controle deste PC, "<n>" nosso controle n),
+// real = número do XInput que cada controle virtual ganhou, reserved = lugar guardado para quem caiu (volta sozinho)
+export type PadState = { driver: "" | "ok" | "missing"; asks: { id: string; nick: string }[]; mine: null | { liveId: string; slot: number }; device: string; odd: boolean;
+  xi: string[]; real: Record<number, number>; reserved: { slot: number; nick: string }[] };
 // Salas (servidores) em que você já entrou e o que a espiada de cada uma achou
 export type SavedRoom = { server: string; password: string; last: number };
 export type RoomStatus = SavedRoom & { url: string; status: "checking" | "on" | "off"; users?: string[]; lives?: { nick: string; title: string }[]; needPass?: boolean };
@@ -96,7 +99,7 @@ export const useApp = create<State>(() => ({
   currentNotes: null,
   rooms: [],
   notesOpen: null,
-  pad: { driver: "", asks: [], mine: null, device: "", odd: false },
+  pad: { driver: "", asks: [], mine: null, device: "", odd: false, xi: [], real: {}, reserved: [] },
 }));
 
 export const get = () => useApp.getState();

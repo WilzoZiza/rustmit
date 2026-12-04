@@ -38,6 +38,39 @@ export async function runAutotest(kind: string) {
         const v = get().live?.viewers || [];
         if (v.some(x => x.pad != null)) { log("PAD na lista:", v.map(x => `${x.nick}=${x.pad}`).join(" ")); await T.shot("pad-host"); break; }
       }
+    } else if (kind === "padslots") {
+      // Jogar junto, números fixos (rodar 2 padview com TRANSMITADA_NICK diferentes): o 1º que pede vira o jogador 3 e o
+      // 2º o jogador 2; depois o 1º vai para o 2 (troca com o outro). Quem cai fica com o lugar guardado e volta nele.
+      // Com TRANSMITADA_PAD_FAKE=1,p0 o helper finge um controle deste PC no jogador 1. Log "PADSLOT".
+      const { screens: sc } = await screens();
+      await startLive(sc[0]);
+      const order: string[] = [];
+      conn.on("padAsk", ({ id, nick }: any) => {
+        if (order.includes(nick)) return;
+        order.push(nick);
+        const n = order.length === 1 ? 2 : 1;
+        setTimeout(() => grantPad(id, true, n).then(() => log("PADSLOT liberou", nick, "como jogador", n + 1)), 1000);
+      });
+      const fmt = () => (get().live?.viewers || []).map(x => `${x.nick}=${x.pad == null ? "-" : x.pad + 1}`).join(" ")
+        + " | guardados: " + (get().pad.reserved.map(r => `${r.nick}=${r.slot + 1}`).join(" ") || "-")
+        + " | xi: " + get().pad.xi.join(" ") + " | real: " + JSON.stringify(get().pad.real);
+      let last = "", swapped = false, shots = new Set<string>();
+      for (let i = 0; i < (get().appInfo.autotestPadSecs || 60) * 2; i++) {
+        await sleep(500);
+        const s = fmt();
+        if (s !== last) { log("PADSLOT", s); last = s; }
+        const v = get().live?.viewers || [];
+        const playing = v.filter(x => x.pad != null);
+        if (playing.length === 2 && !shots.has("hud")) { shots.add("hud"); await sleep(800); await T.shot("pad-hud"); }
+        if (playing.length === 2 && !swapped && shots.has("hud")) {
+          swapped = true;
+          const first = v.find(x => x.nick === order[0]);
+          log("PADSLOT trocando", order[0], "para o jogador 2");
+          if (first) await grantPad(first.id, true, 1);
+        }
+        if (get().pad.reserved.length && !shots.has("guardado")) { shots.add("guardado"); await sleep(300); await T.shot("pad-guardado"); }
+        if (shots.has("guardado") && !get().pad.reserved.length && playing.length === 2 && !shots.has("voltou")) { shots.add("voltou"); await sleep(300); await T.shot("pad-voltou"); }
+      }
     } else if (kind === "padreal") {
       // Jogar junto com um controle de verdade: pede, fica 60 s (TRANSMITADA_PAD_SECS) logando o que o controle manda e sai
       await watchLive(await firstLive()); set({ roomOpen: true });
