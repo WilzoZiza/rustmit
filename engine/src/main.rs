@@ -6,6 +6,7 @@
 //   AudioHelper cursor [--restore]                   seta transparente quando um jogo esconde o cursor
 //   AudioHelper video --rect x,y,w,h ...             tela pela placa de vídeo direto para o servidor (ver video.rs)
 //   AudioHelper pad                                  controles virtuais de Xbox para quem joga junto (ver pad.rs)
+//   AudioHelper input                                mouse (seta própria) e teclado de quem joga junto (ver input.rs)
 //
 // O executável continua se chamando AudioHelper.exe para o app antigo/novo não perceber a troca.
 #![allow(clippy::missing_safety_doc)]
@@ -15,6 +16,7 @@ mod convert;
 mod cursor;
 mod dup;
 mod encoder;
+mod input;
 mod lister;
 mod pad;
 mod rtp;
@@ -36,8 +38,9 @@ fn main() -> ExitCode {
         (Some("cursor"), r) => cursor::run(r == Some("--restore")),
         (Some("video"), _) => video::run(&args),
         (Some("pad"), _) => pad::run(&args),
+        (Some("input"), _) => input::run(&args),
         _ => {
-            eprintln!("uso: AudioHelper list | watch | capture <pid> [include|exclude] | cursor [--restore] | video ... | pad");
+            eprintln!("uso: AudioHelper list | watch | capture <pid> [include|exclude] | cursor [--restore] | video ... | pad | input");
             return ExitCode::from(2);
         }
     };

@@ -139,7 +139,7 @@ function endLive(liveId, reason) {
 // Lista da "sala" (quem transmite + quem assiste) para todos que estão nela. Quem transmite
 // também recebe o formato antigo "viewers".
 function pushRoom(l) {
-  const viewers = [...l.viewers.values()].map(v => ({ id: v.client.id, nick: v.client.nick, pad: l.pads.has(v.client.id) ? l.pads.get(v.client.id) : null }));
+  const viewers = [...l.viewers.values()].map(v => ({ id: v.client.id, nick: v.client.nick, pad: l.pads.has(v.client.id) ? l.pads.get(v.client.id) : null, input: l.inputs.has(v.client.id) }));
   notify(l.owner.ws, "viewers", viewers);
   const room = { liveId: l.id, owner: { id: l.owner.id, nick: l.owner.nick }, viewers };
   for (const v of l.viewers.values()) notify(v.client.ws, "room", room);
@@ -151,7 +151,7 @@ function leaveWatch(client, liveId) {
     const l = lives.get(id);
     if (l) {
       const v = l.viewers.get(client.id);
-      if (v) { v.consumers.forEach(c => c.close()); v.transport && v.transport.close(); l.viewers.delete(client.id); l.pads.delete(client.id); }
+      if (v) { v.consumers.forEach(c => c.close()); v.transport && v.transport.close(); l.viewers.delete(client.id); l.pads.delete(client.id); l.inputs.delete(client.id); }
       pushRoom(l);
     }
     client.watching.delete(id);
@@ -226,7 +226,7 @@ const methods = {
     log(`entrou: ${nick} (v${version || "?"})`);
     dropDuplicates(c);
     setTimeout(pushPresence, 0);
-    return { id: c.id, owner: c.owner, lives: livesList(), users: usersList(), rtpCapabilities: null, features: ["multiwatch", "avatar", "peek", "kick", "appaudio", "pad", "padslot"] };
+    return { id: c.id, owner: c.owner, lives: livesList(), users: usersList(), rtpCapabilities: null, features: ["multiwatch", "avatar", "peek", "kick", "appaudio", "pad", "padslot", "input"] };
   },
   // Espiar a sala sem entrar (seletor de salas do app): quem está online e quem está ao vivo. Pede a senha
   // (a mesma prova do login), não aparece para ninguém e a conexão é fechada pelo app logo depois.
@@ -262,7 +262,7 @@ const methods = {
     const router = await worker.createRouter({ mediaCodecs: MEDIA_CODECS });
     const id = crypto.randomBytes(6).toString("hex");
     const l = { id, owner: c, title: String(title || "").slice(0, 60), startedAt: Date.now(), router,
-                producers: new Map(), viewers: new Map(), pads: new Map(), info: { ...(info || {}), appAudio: !!info?.appAudio }, thumb: null };
+                producers: new Map(), viewers: new Map(), pads: new Map(), inputs: new Set(), info: { ...(info || {}), appAudio: !!info?.appAudio }, thumb: null };
     lives.set(id, l); c.liveId = id;
     log(`ao vivo: ${c.nick} ${JSON.stringify(info || {})}`);
     return { liveId: id, rtpCapabilities: router.rtpCapabilities };
@@ -403,6 +403,24 @@ const methods = {
     return { slot };
   },
 
+  // ----- mouse e teclado (feature "input", jogos simples): quem transmite libera cada pessoa. A seta de quem joga
+  // aparece no PC de quem transmite e por cima do vídeo dos outros; os comandos vêm pelo "in" (sem resposta, abaixo).
+  async inputGrant(c, { id, on }) {
+    const l = lives.get(c.liveId); if (!l) throw new Error("Você não está ao vivo");
+    const v = l.viewers.get(id); if (!v) throw new Error("Essa pessoa não está assistindo");
+    if (on) l.inputs.add(id); else l.inputs.delete(id);
+    log(`${c.nick} ${on ? "liberou" : "tirou"} o mouse e o teclado de ${v.client.nick}`);
+    notify(v.client.ws, "inputGrant", { liveId: l.id, on: !!on });
+    pushRoom(l);
+    return {};
+  },
+  async inputLeave(c, { liveId }) {
+    const { l } = viewerOf(c, liveId); if (!l || !l.inputs.delete(c.id)) return {};
+    log(`${c.nick} parou de usar o mouse e o teclado de ${l.owner.nick}`);
+    pushRoom(l);
+    return {};
+  },
+
   async ping() { return { t: Date.now() }; },
 };
 
@@ -434,6 +452,27 @@ async function startServer(options = {}) {
         const slot = l && c.watching.has(l.id) ? l.pads.get(c.id) : undefined;
         const st = msg.data?.s;
         if (slot !== undefined && Array.isArray(st) && st.length === 7 && st.every(Number.isInteger)) notify(l.owner.ws, "pad", { n: slot, s: st });
+        return;
+      }
+      // Mouse/teclado de quem foi liberado: vai para quem transmite; a posição da seta também vai para os outros
+      // que assistem (desenham por cima do vídeo). m = seta (espaço v0..v3, x/y 0..1), h = escondeu, b = botão,
+      // w = roda, k = tecla (scancode), p = "ainda estou aqui"
+      if (msg.method === "in") {
+        const d = msg.data || {}, l = c.authed && lives.get(d.l);
+        if (!l || !c.watching.has(l.id) || !l.inputs.has(c.id)) return;
+        const int = (x, a, b) => Number.isInteger(x) && x >= a && x <= b;
+        const num01 = x => typeof x === "number" && x >= 0 && x <= 1;
+        let fwd = null;
+        if (d.t === "m" && /^v[0-3]$/.test(d.sp) && num01(d.x) && num01(d.y)) fwd = { t: "m", sp: d.sp, x: d.x, y: d.y };
+        else if (d.t === "h") fwd = { t: "h" };
+        else if (d.t === "b" && int(d.b, 0, 2) && int(d.d, 0, 1)) fwd = { t: "b", b: d.b, d: d.d };
+        else if (d.t === "w" && int(d.d, -1200, 1200)) fwd = { t: "w", d: d.d };
+        else if (d.t === "k" && int(d.c, 1, 255) && int(d.e, 0, 1) && int(d.d, 0, 1)) fwd = { t: "k", c: d.c, e: d.e, d: d.d };
+        else if (d.t === "p") fwd = { t: "p" };
+        if (!fwd) return;
+        notify(l.owner.ws, "in", { id: c.id, ...fwd });
+        if (fwd.t === "m" || fwd.t === "h")
+          for (const v of l.viewers.values()) if (v.client !== c) notify(v.client.ws, "cursor", { liveId: l.id, id: c.id, nick: c.nick, ...fwd });
         return;
       }
       // Vibração pedida pelo jogo no controle virtual n: de quem transmite para quem está com esse controle

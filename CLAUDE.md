@@ -40,7 +40,8 @@ npx tsc --noEmit -p tsconfig.json   # checar tipos (os erros em components/ui/ p
 - Helper de áudio: `cd audio-helper && dotnet publish -c Release -o ../app/resources/audio-helper`
   (feche instâncias do app antes: o .exe fica travado).
 - Controle virtual (Jogar junto): `npm run build:pad` (em `app/`; precisa do `cargo`) compila o `engine/` (Rust, o mesmo do
-  Rustmit) e copia como `app/resources/pad-helper/PadHelper.exe`. Sem ele o instalador sai sem o Jogar junto.
+  Rustmit) e copia como `app/resources/pad-helper/PadHelper.exe` (controles: `PadHelper pad`; mouse e teclado:
+  `PadHelper input`). Sem ele o instalador sai sem o Jogar junto.
   Atenção: `resources/audio-helper` fica fora do git e é o mesmo na branch `rustmit` (lá é o exe em Rust): trocar de
   branch pede publicar o C# de novo (aqui) ou `npm run build:engine` (lá).
 - O repositório é LF: Python no Windows reescreve o arquivo inteiro com CRLF (abrir com `newline=""` ou em binário).
@@ -70,7 +71,12 @@ libera quem pedir; o `padview` usa um controle falso da Gamepad API, pede, apert
 rodar com `TRANSMITADA_PAD_FAKE=1,p0` (finge um controle do PC no jogador 1) e dois `padview` com `TRANSMITADA_NICK`
 diferentes; o 1º vira jogador 3, o 2º jogador 2, depois trocam; derrubar um `padview` (timeout) e abrir de novo com o mesmo
 apelido testa o lugar guardado; log `PADSLOT`, prints `pad-hud`/`pad-guardado`/`pad-voltou`), `soundspack` (começa na
-tela inicial; "Baixar pacote" de `TRANSMITADA_SOUNDS_PACK_URL`; log `PACOTE`), `theater`, `picker`, `livepicker`, `settings`, `themeedit`, `home`, `fpsbench`, `hostserver`.
+tela inicial; "Baixar pacote" de `TRANSMITADA_SOUNDS_PACK_URL`; log `PACOTE`), `inputhost` + `inputview` (mouse e
+teclado: o `inputhost` libera todo mundo que entra; o `inputview` põe a seta no meio do vídeo, clica, duplo clique,
+direito, roda, digita "oi", arrasta e sai; um 2º `inputview` com "2" no `TRANSMITADA_NICK` fica parado mais abaixo e
+os dois logam a seta do outro. Os cliques caem no meio do monitor principal: abrir antes uma janela de teste por cima
+(TopMost) que registra cliques/teclas. `TRANSMITADA_INPUT_CAPTURE=1` no host deixa as setas aparecerem na captura e nos
+prints; log `MOUSE` e `[mouse]`), `theater`, `picker`, `livepicker`, `settings`, `themeedit`, `home`, `fpsbench`, `hostserver`.
 - Com `TRANSMITADA_AUTOTEST` a janela abre centralizada no monitor principal (o usuário usa o outro enquanto testa).
 - `TRANSMITADA_SHOT=<pasta>` salva prints (`T.shot("nome")` no autotest). `TRANSMITADA_ANIM=1` abre uma janela de
   animação para medir fps. `TRANSMITADA_UPDATE_URL` aponta o atualizador para um feed de teste
@@ -271,3 +277,18 @@ tela inicial; "Baixar pacote" de `TRANSMITADA_SOUNDS_PACK_URL`; log `PACOTE`), `
   novo com o mesmo apelido; "Parar de jogar"/"Tirar" não guardam. O último número de cada apelido fica em
   `settings.padSlots` (o "Liberar" do aviso usa ele se estiver livre). HUD: `PadStrip`/`PadSlot` no `LivePanel.tsx`
   (pontinho acende com o controle fora do repouso, `padActive`).
+- Mouse e teclado (próxima versão do Transmit e do Rustmit, feature `input` do servidor; **jogos simples**, não FPS): quem transmite libera cada pessoa
+  na linha "Mouse e teclado" da faixa "Jogar junto" (`InputRow`, `grantInput`). Cada uma ganha uma **seta própria na cor
+  dela, sem nome** (pedido do usuário; cor = `cursorColor(apelido)`, igual em todo mundo). No PC de quem transmite a seta é
+  uma janelinha layered por pessoa do `PadHelper input` (`engine/src/input.rs`; no Rustmit `AudioHelper input`), por cima de tudo, sem pegar clique e
+  **fora da captura** (`WDA_EXCLUDEFROMCAPTURE`); quem assiste desenha as setas dos outros por cima do vídeo
+  (`RemoteCursors`, evento `cursor` do servidor) e vê a própria seta do Windows (sem atraso). A seta própria não mexe na
+  seta real: no clique/roda a seta real pula para o ponto (SendInput absoluto), clica e volta 150 ms depois de soltar
+  (arrastar funciona: com o botão apertado a seta real acompanha). Se quem transmite clicar nesse instante, o clique dele
+  cai no ponto da outra pessoa (só uma seta real no Windows). Teclado: scancodes (`KeyboardEvent.code` → `scanOf`) para a
+  janela em primeiro plano, só com o mouse de quem assiste em cima do vídeo (`InputLayer`, listener na fase de captura:
+  os atalhos do player não disparam); tecla Windows bloqueada; sair do vídeo/perder o foco solta tudo; sem nada por 3 s
+  com algo seguro o helper solta (`ping` a cada 1 s enquanto segura). Posição = 0..1 da área do vídeo sem faixas pretas,
+  por tela (`sp` = v0..v3); o `main.js` traduz o id da fonte no alvo (`w:<hwnd>` = `DWMWA_EXTENDED_FRAME_BOUNDS`, monitor =
+  `r:` em pixels físicos). **Ctrl+Alt+Backspace** (atalho global enquanto o helper está aberto) tira de todos. Injeção
+  não funciona em janela de administrador (UIPI) nem em jogo com anticheat que ignora entrada injetada.

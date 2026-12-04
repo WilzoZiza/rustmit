@@ -19,13 +19,15 @@ export type AppAudio = { slot: string; exe: string; name: string; icon: string |
 export type HostSource = { slot: string; id: string; name: string; stream: MediaStream; main: boolean };
 export type Room = { owner: { nick: string }; viewers: Viewer[] };
 // pad = número do controle virtual de quem foi liberado para jogar junto (null = só assiste)
-export type Viewer = { id: string; nick: string; pad?: number | null };
+// input = liberado para usar mouse e teclado no PC de quem transmite
+export type Viewer = { id: string; nick: string; pad?: number | null; input?: boolean };
 // Jogar junto: driver = situação dos controles virtuais deste PC (quem transmite), asks = pedidos para jogar,
 // mine = você foi liberado numa transmissão, device = nome do controle encontrado neste PC (quem joga)
 // Quem transmite: xi = quem ocupa cada número do XInput neste PC ("-" vazio, "p" controle deste PC, "<n>" nosso controle n),
 // real = número do XInput que cada controle virtual ganhou, reserved = lugar guardado para quem caiu (volta sozinho)
 export type PadState = { driver: "" | "ok" | "missing"; asks: { id: string; nick: string }[]; mine: null | { liveId: string; slot: number }; device: string; odd: boolean;
-  xi: string[]; real: Record<number, number>; reserved: { slot: number; nick: string }[] };
+  xi: string[]; real: Record<number, number>; reserved: { slot: number; nick: string }[];
+  input: string | null };   // input = transmissão (liveId) em que você pode usar mouse e teclado
 // Salas (servidores) em que você já entrou e o que a espiada de cada uma achou
 export type SavedRoom = { server: string; password: string; last: number };
 export type RoomStatus = SavedRoom & { url: string; status: "checking" | "on" | "off"; users?: string[]; lives?: { nick: string; title: string }[]; needPass?: boolean };
@@ -99,7 +101,7 @@ export const useApp = create<State>(() => ({
   currentNotes: null,
   rooms: [],
   notesOpen: null,
-  pad: { driver: "", asks: [], mine: null, device: "", odd: false, xi: [], real: {}, reserved: [] },
+  pad: { driver: "", asks: [], mine: null, device: "", odd: false, xi: [], real: {}, reserved: [], input: null },
 }));
 
 export const get = () => useApp.getState();
