@@ -46,12 +46,12 @@ export async function runAutotest(kind: string) {
       for (let i = 0; i < 20 && !get().pad.mine; i++) await sleep(500);
       log("PAD liberado:", JSON.stringify(get().pad.mine));
       let last = "", shot = false;
-      for (let i = 0; i < 600; i++) {
-        await sleep(100);
+      for (let i = 0; i < 3000; i++) {
+        await sleep(20);
         const g = [...(navigator.getGamepads?.() || [])].filter(Boolean) as Gamepad[];
         const s = g[0] ? JSON.stringify(readPad(g[0])) : "sem controle";
         if (s !== last) { log("PAD real:", g.map(x => `${x.index}:${x.id}:${x.mapping}`).join(" | ") || "-", s); last = s; }
-        if (!shot && i === 100) { await T.shot("pad-real"); shot = true; }
+        if (!shot && i === 500) { await T.shot("pad-real"); shot = true; }
       }
       leavePad();
       await sleep(1000);

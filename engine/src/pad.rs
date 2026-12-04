@@ -52,7 +52,7 @@ struct Slot<'a> {
 /// mudam e devolve uma vibração quando o A é apertado (testa o caminho de volta).
 fn fake() -> Result<(), String> {
     out("ready");
-    let mut last = [u16::MAX; SLOTS];
+    let mut last = [(u16::MAX, 0u8, 0u8); SLOTS];
     let mut on = [false; SLOTS];
     for line in std::io::stdin().lock().lines() {
         let Ok(line) = line else { break };
@@ -67,12 +67,14 @@ fn fake() -> Result<(), String> {
             _ => {
                 if let Some((n, g)) = parse_state(&parts) {
                     let b = u16::from(g.buttons);
-                    if on[n] && b != last[n] {
-                        out(&format!("got {n} {b} lx={} ly={}", g.thumb_lx, g.thumb_ly));
-                        if b & XButtons::A != 0 {
+                    // gatilhos em 4 níveis para não encher o log
+                    let cur = (b, g.left_trigger / 64, g.right_trigger / 64);
+                    if on[n] && cur != last[n] {
+                        out(&format!("got {n} {b} lt={} rt={} lx={} ly={}", g.left_trigger, g.right_trigger, g.thumb_lx, g.thumb_ly));
+                        if b & XButtons::A != 0 && last[n].0 & XButtons::A == 0 {
                             out(&format!("rumble {n} 255 64"));
                         }
-                        last[n] = b;
+                        last[n] = cur;
                     }
                 }
             }
