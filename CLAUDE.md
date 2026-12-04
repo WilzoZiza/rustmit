@@ -60,7 +60,9 @@ rodar com um `host` e uma janela verde que esconde o cursor), `kick` + `kicktry`
 `TRANSMITADA_UPDATE_URL` + `TRANSMITADA_HOST_TEST=1`), `hostpass` (hospeda e troca a senha; rodar um `viewer` com a senha
 antiga junto: ele precisa cair e não voltar), `appmix` (com um `host`: confere o som de cada app em faixa própria, abre o
 mixer pela seta, mexe no volume e tira prints `mixer*`; log `APPMIX`; o som de quem assiste fica mudo no autotest; dá para
-juntar um `viewer` do app instalado antigo com `--mute-audio` para conferir que ele recebe a mixagem), `soundspack` (começa na
+juntar um `viewer` do app instalado antigo com `--mute-audio` para conferir que ele recebe a mixagem), `padhost` + `padview` (jogar junto: o `padhost` transmite e
+libera quem pedir; o `padview` usa um controle falso da Gamepad API, pede, aperta o A e sai; rodar o `padhost` com
+`TRANSMITADA_PAD_FAKE=1` para o helper fingir o driver; logs `PAD` e `[controle] got/rumble`), `soundspack` (começa na
 tela inicial; "Baixar pacote" de `TRANSMITADA_SOUNDS_PACK_URL`; log `PACOTE`), `theater`, `picker`, `livepicker`, `settings`, `themeedit`, `home`, `fpsbench`, `hostserver`.
 - Com `TRANSMITADA_AUTOTEST` a janela abre centralizada no monitor principal (o usuário usa o outro enquanto testa).
 - `TRANSMITADA_SHOT=<pasta>` salva prints (`T.shot("nome")` no autotest). `TRANSMITADA_ANIM=1` abre uma janela de
@@ -228,3 +230,12 @@ tela inicial; "Baixar pacote" de `TRANSMITADA_SOUNDS_PACK_URL`; log `PACOTE`), `
   `artifactName` `Transmitada-Setup-X.exe` (o relançador da 1.3 espera o processo `Transmitada-Setup*` terminar antes de
   reabrir o app). Repositório continua `WilzoZiza/transmitada`. Códigos de tema saem `TRANSMIT-TEMA:` e os antigos
   `TRANSMITADA-TEMA:` ainda entram. Não renomear nada disso sem pensar na atualização de quem está na versão antiga.
+- Jogar junto (Transmit 1.4.2+ / Rustmit 1.0.1+, feature `pad` do servidor): quem assiste pede ("Pedir para jogar" no painel "Na sala"),
+  quem transmite libera na faixa "Jogar junto" do `LivePanel` (ou no aviso) e cada pessoa liberada vira um controle de
+  Xbox 360 virtual no PC de quem transmite (`PadHelper pad` = o exe em Rust do Rustmit copiado só para isto: `engine/`, `npm run build:pad` → `resources/pad-helper`; crate `vigem-client`; precisa do driver **ViGEmBus**
+  instalado só nesse PC; sem ele o helper responde `nodriver` e a interface linka o download). Até 4 (o servidor dá os
+  números 0..3 em `l.pads` e manda `pad` na lista `viewers`/`room`). Quem assiste lê o controle pela Gamepad API a cada
+  4 ms (`core/pad.ts`, mapeamento "standard" → XInput, eixo Y invertido, passos de 64) e manda `pad { l, s }` **sem
+  resposta** (tratado antes do roteamento de métodos no `server.js`) quando muda + a cada 0,5 s; o helper solta os
+  botões depois de 1,5 s sem nada (`solto`). Vibração do jogo: helper `rumble` → `padFx` → `padRumble` → `vibrationActuator`.
+  Hoje vai pelo WebSocket (TCP); dá para trocar por DataChannel do mediasoup se o atraso incomodar. Teclado/mouse: não feito.

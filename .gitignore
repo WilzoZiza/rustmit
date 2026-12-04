@@ -13,3 +13,5 @@ server/config.json
 
 # imagem pessoal do usuário (direitos autorais): não versionar
 Meu icon app.jpg
+engine/target/
+app/resources/pad-helper/

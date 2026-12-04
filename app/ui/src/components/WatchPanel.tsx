@@ -1,8 +1,9 @@
 import * as React from "react";
-import { ChartLineUp, Users, PictureInPicture, FilmSlate, SignOut, ArrowsOutSimple, Power, PauseCircle, UsersThree, X, Eye, UserPlus, SpeakerHigh, SpeakerSlash, Plus, CaretUp, SlidersHorizontal } from "@phosphor-icons/react";
+import { ChartLineUp, Users, PictureInPicture, FilmSlate, SignOut, ArrowsOutSimple, Power, PauseCircle, UsersThree, X, Eye, UserPlus, SpeakerHigh, SpeakerSlash, Plus, CaretUp, SlidersHorizontal, GameController } from "@phosphor-icons/react";
 import { useApp, set, allTiles, type Tile, type WatchLive } from "@/core/store";
 import { leaveToHome, setTileOn, toggleSolo, closeLive, watchLive, canMulti, setPersonVolume, togglePersonMute, setAppVolume, toggleAppMute, MAX_WATCH } from "@/core/watch";
 import { toast } from "@/core/util";
+import { askPad, leavePad, canPad } from "@/core/pad";
 import { MediaPlayer, MediaPlayerAudio, MediaPlayerControls, MediaPlayerVolume, MediaPlayerFullscreen, MediaPlayerVolumeIndicator, useMediaPlayerHold } from "@/components/ui/media-player";
 import { Sortable, SortableContent, SortableItem } from "@/components/ui/sortable";
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from "@/components/ui/resizable";
@@ -450,6 +451,33 @@ function useSeparatorLines(rootRef: React.RefObject<HTMLDivElement | null>) {
   });
 }
 
+// Jogar junto: quem está com um controle no PC de quem transmite
+function PadMark({ n }: { n: number }) {
+  return (
+    <Tooltip><TooltipTrigger asChild><span className="chamfer-sm flex items-center gap-0.5 rounded-full border border-primary/50 px-1.5 text-[11px] text-primary">
+      <GameController size={13} weight="fill" />{n + 1}</span></TooltipTrigger>
+      <TooltipContent>Jogando junto (jogador {n + 1})</TooltipContent></Tooltip>
+  );
+}
+// Pedir para jogar / você está jogando (servidor com a feature "pad")
+function PlayTogether({ liveId, nick }: { liveId: string; nick: string }) {
+  const mine = useApp(s => s.pad.mine), device = useApp(s => s.pad.device);
+  if (!canPad()) return null;
+  const playing = mine?.liveId === liveId;
+  return (
+    <div data-slot="play-together" className={cn("chamfer-sm mx-1 mt-2 rounded-md border p-2.5 text-xs", playing && "border-primary/60 bg-primary/10")}>
+      {playing ? <>
+        <div className="flex items-center gap-1.5 font-semibold text-foreground"><GameController size={16} weight="fill" className="text-primary" /> Jogando com {nick} · jogador {mine!.slot + 1}</div>
+        <p className="mt-1 text-muted-foreground">{device ? <>Controle: {device}</> : "Nenhum controle encontrado. Conecte um e aperte um botão."}</p>
+        <Button variant="secondary" size="sm" className="chamfer-sm mt-2 w-full" onClick={leavePad}>Parar de jogar</Button>
+      </> : <>
+        <p className="text-muted-foreground">Seu controle vira um controle no PC de {nick}.</p>
+        <Button variant="secondary" size="sm" className="chamfer-sm mt-2 w-full" onClick={() => askPad(liveId)}><GameController /> Pedir para jogar</Button>
+      </>}
+    </div>
+  );
+}
+
 // "Na sala": quem transmite e quem assiste, para cada transmissão aberta
 function RoomPanel() {
   const lives = useApp(s => s.watch?.lives), me = useApp(s => s.nick), theater = useApp(s => s.theater);
@@ -472,7 +500,8 @@ function RoomPanel() {
             <SectionTitle>Transmitindo</SectionTitle>
             {person(l.room.owner?.nick || l.nick, <LiveBadge small />)}
             <SectionTitle icon={Eye}>Assistindo{lives.length > 1 ? ` ${l.nick}` : ""} · {l.room.viewers.length}</SectionTitle>
-            {l.room.viewers.length ? l.room.viewers.map(v => person(v.nick)) : <p className="px-2 text-xs text-muted-foreground">Só você por enquanto.</p>}
+            {l.room.viewers.length ? l.room.viewers.map(v => person(v.nick, v.pad != null && <PadMark n={v.pad} />)) : <p className="px-2 text-xs text-muted-foreground">Só você por enquanto.</p>}
+            <PlayTogether liveId={l.liveId} nick={l.nick} />
           </React.Fragment>
         ))}
       </div>

@@ -9,6 +9,7 @@
     "build:renderer": "npm run copy:server && vite build",
     "start": "npm run build:renderer && electron .",
     "dist": "npm run build:renderer && electron-builder --win nsis",
+    "build:pad": "cd ../engine && cargo build --release && node -e \"const fs=require('fs');fs.mkdirSync('../app/resources/pad-helper',{recursive:true});fs.copyFileSync('target/release/AudioHelper.exe','../app/resources/pad-helper/PadHelper.exe')\"",
     "copy:server": "node -e \"require('fs').copyFileSync('../server/server.js','embedded-server.js')\""
   },
   "dependencies": {
@@ -68,6 +69,10 @@
       {
         "from": "resources/audio-helper",
         "to": "audio-helper"
+      },
+      {
+        "from": "resources/pad-helper",
+        "to": "pad-helper"
       }
     ],
     "win": {

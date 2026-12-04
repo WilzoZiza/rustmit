@@ -67,6 +67,10 @@ app.on("child-process-gone", (_e, d) => {
 const helperExe = () => app.isPackaged
   ? path.join(process.resourcesPath, "audio-helper", "AudioHelper.exe")
   : path.join(__dirname, "resources", "audio-helper", "AudioHelper.exe");
+// Jogar junto: o controle virtual vem do helper em Rust do Rustmit (engine/, "npm run build:pad"); o resto continua no C#
+const padExe = () => app.isPackaged
+  ? path.join(process.resourcesPath, "pad-helper", "PadHelper.exe")
+  : path.join(__dirname, "resources", "pad-helper", "PadHelper.exe");
 
 let win;
 function createWindow() {
@@ -563,6 +567,42 @@ function stopAllCaptures() { for (const k of [...captures.keys()]) stopCapture(k
 ipcMain.handle("audio:stop", (_e, { key }) => { stopCapture(key); return true; });
 ipcMain.handle("audio:stopAll", () => { stopAllCaptures(); return true; });
 app.on("before-quit", stopAllCaptures);
+
+// ------------------------------------------------------------ Jogar junto (controles virtuais)
+// "PadHelper pad" (o helper em Rust do Rustmit, só para isto): cada pessoa liberada vira um controle de Xbox neste PC (driver ViGEmBus). Fica aberto enquanto
+// alguém pode jogar; a interface manda "on/off/s ..." e recebe as linhas do helper (ready, nodriver, on, rumble...).
+let padProc = null;
+function startPad() {
+  if (padProc) return true;
+  if (!fs.existsSync(padExe())) throw new Error("PadHelper não encontrado");
+  const proc = spawn(padExe(), process.env.TRANSMITADA_PAD_FAKE ? ["pad", "--fake"] : ["pad"], { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+  padProc = proc;
+  let buf = "";
+  proc.stdout.setEncoding("utf8");
+  proc.stdout.on("data", (d) => {
+    buf += d;
+    for (let i; (i = buf.indexOf("\n")) >= 0;) {
+      const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+      if (!l) continue;
+      if (!l.startsWith("rumble")) console.log("[controle]", l);
+      win?.webContents.send("pad:msg", l);
+    }
+  });
+  proc.stderr.on("data", d => console.log("[controle]", d.toString().trim()));
+  proc.on("error", (err) => console.log("[controle] erro:", err.message));
+  proc.on("exit", (code) => { if (padProc === proc) { padProc = null; win?.webContents.send("pad:ended", code); } });
+  return true;
+}
+function stopPad() {
+  const p = padProc; if (!p) return;
+  padProc = null;
+  try { p.stdin.end(); } catch {}
+  setTimeout(() => { try { p.kill(); } catch {} }, 1500);
+}
+ipcMain.handle("pad:start", () => startPad());
+ipcMain.handle("pad:stop", () => { stopPad(); return true; });
+ipcMain.on("pad:cmd", (_e, line) => { if (padProc) try { padProc.stdin.write(line + "\n"); } catch {} });
+app.on("before-quit", stopPad);
 
 // ------------------------------------------------------------ Servidor hospedado neste PC
 // O servidor roda dentro do app. O UPnP abre as portas no roteador e o firewall do Windows
