@@ -38,6 +38,23 @@ export async function runAutotest(kind: string) {
         const v = get().live?.viewers || [];
         if (v.some(x => x.pad != null)) { log("PAD na lista:", v.map(x => `${x.nick}=${x.pad}`).join(" ")); await T.shot("pad-host"); break; }
       }
+    } else if (kind === "padreal") {
+      // Jogar junto com um controle de verdade: pede, fica 60 s logando o que o controle manda e sai
+      await watchLive(await firstLive()); set({ roomOpen: true });
+      await sleep(2500);
+      await askPad(get().watch!.lives[0].liveId);
+      for (let i = 0; i < 20 && !get().pad.mine; i++) await sleep(500);
+      log("PAD liberado:", JSON.stringify(get().pad.mine));
+      let last = "", shot = false;
+      for (let i = 0; i < 600; i++) {
+        await sleep(100);
+        const g = [...(navigator.getGamepads?.() || [])].filter(Boolean) as Gamepad[];
+        const s = g[0] ? JSON.stringify(readPad(g[0])) : "sem controle";
+        if (s !== last) { log("PAD real:", g.map(x => `${x.index}:${x.id}:${x.mapping}`).join(" | ") || "-", s); last = s; }
+        if (!shot && i === 100) { await T.shot("pad-real"); shot = true; }
+      }
+      leavePad();
+      await sleep(1000);
     } else if (kind === "padview") {
       // Jogar junto, quem assiste: um controle falso (Gamepad API) aperta o A a cada 400 ms e mexe o analógico
       let t = 0;
