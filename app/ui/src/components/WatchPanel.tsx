@@ -469,7 +469,7 @@ function PlayTogether({ liveId, nick }: { liveId: string; nick: string }) {
       {playing ? <>
         <div className="flex items-center gap-1.5 font-semibold text-foreground"><GameController size={16} weight="fill" className="text-primary" /> Jogando com {nick} · jogador {mine!.slot + 1}</div>
         <p className="mt-1 text-muted-foreground">{device ? <>Controle: {device}</> : "Nenhum controle encontrado. Conecte um e aperte um botão."}</p>
-        {odd && <p data-slot="pad-odd" className="mt-1 text-destructive">Esse controle está num modo que o Rustmit não entende (DirectInput). Troque para o modo Xbox / XInput (veja o manual do controle) e aperte um botão.</p>}
+        {odd && <p data-slot="pad-odd" className="mt-1 text-destructive">Esse controle está num modo que o app não entende (DirectInput). Troque para o modo Xbox / XInput (veja o manual do controle) e aperte um botão.</p>}
         <Button variant="secondary" size="sm" className="chamfer-sm mt-2 w-full" onClick={leavePad}>Parar de jogar</Button>
       </> : <>
         <p className="text-muted-foreground">Seu controle vira um controle no PC de {nick}.</p>
