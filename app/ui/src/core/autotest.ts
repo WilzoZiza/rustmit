@@ -39,14 +39,14 @@ export async function runAutotest(kind: string) {
         if (v.some(x => x.pad != null)) { log("PAD na lista:", v.map(x => `${x.nick}=${x.pad}`).join(" ")); await T.shot("pad-host"); break; }
       }
     } else if (kind === "padreal") {
-      // Jogar junto com um controle de verdade: pede, fica 60 s logando o que o controle manda e sai
+      // Jogar junto com um controle de verdade: pede, fica 60 s (TRANSMITADA_PAD_SECS) logando o que o controle manda e sai
       await watchLive(await firstLive()); set({ roomOpen: true });
       await sleep(2500);
       await askPad(get().watch!.lives[0].liveId);
       for (let i = 0; i < 20 && !get().pad.mine; i++) await sleep(500);
       log("PAD liberado:", JSON.stringify(get().pad.mine));
       let last = "", shot = false;
-      for (let i = 0; i < 3000; i++) {
+      for (let i = 0; i < (get().appInfo.autotestPadSecs || 60) * 50; i++) {
         await sleep(20);
         const g = [...(navigator.getGamepads?.() || [])].filter(Boolean) as Gamepad[];
         const s = g[0] ? JSON.stringify(readPad(g[0])) : "sem controle";
@@ -57,6 +57,7 @@ export async function runAutotest(kind: string) {
       await sleep(1000);
     } else if (kind === "padview") {
       // Jogar junto, quem assiste: um controle falso (Gamepad API) aperta o A a cada 400 ms e mexe o analógico
+      // (o falso não depende do foco da janela: serve para testar um jogo no mesmo PC)
       let t = 0;
       const btn = (p: boolean, v = p ? 1 : 0) => ({ pressed: p, touched: p, value: v });
       const fakePad: any = { id: "Controle de teste (STANDARD GAMEPAD)", index: 0, connected: true, mapping: "standard", timestamp: 0,
@@ -74,7 +75,7 @@ export async function runAutotest(kind: string) {
       for (let i = 0; i < 20 && !get().pad.mine; i++) await sleep(500);
       log("PAD liberado:", JSON.stringify(get().pad.mine), "controle:", get().pad.device);
       log("PAD leitura:", JSON.stringify(readPad(fakePad)));
-      await sleep(4000);
+      await sleep((get().appInfo.autotestPadSecs || 4) * 1000);   // TRANSMITADA_PAD_SECS: jogar mais tempo (teste num jogo)
       await T.shot("pad-jogando");
       leavePad();
       clearInterval(tick);
