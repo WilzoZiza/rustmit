@@ -44,7 +44,8 @@ npx tsc --noEmit -p tsconfig.json   # checar tipos (os erros em components/ui/ p
 ```
 - Helper (Rust): `npm run build:engine` (em `app/`; precisa do `cargo` em `~/.cargo/bin`) compila o `engine/` e copia o
   `AudioHelper.exe` para `app/resources/audio-helper` (feche instâncias do app antes: o .exe fica travado).
-  Testes: `cd engine && cargo test --release`.
+  Testes: `cd engine && cargo test --release`. `app/resources/` fica fora do git e é a mesma pasta na `main`: voltando
+  de lá, rodar o `build:engine` de novo (a main põe o AudioHelper em C# ali; o `pad-helper` dela não entra no instalador daqui).
 - O repositório é LF: Python no Windows reescreve o arquivo inteiro com CRLF (abrir com `newline=""` ou em binário).
 - Instalador: gerar no **C:** (o D: já ficou cheio):
   `npx electron-builder --win nsis --publish never "-c.directories.output=$(cygpath -w "$LOCALAPPDATA")\transmitada-build"`
@@ -270,7 +271,7 @@ prints; log `MOUSE` e `[mouse]`), `theater`, `picker`, `livepicker`, `settings`,
   reinicia com o tamanho novo. stdin do motor: `key`, `kbps N`, `cursor 0|1`; stdout: `ready {...}` e `stats {...}`/s.
 - AudioHelper em Rust: mesmo protocolo do C#; exe de ~480 KB (antes 41 MB), `list` 0,12 s (antes 0,7 s), memória
   ~10 MB por processo (antes ~50–60 MB). CRT estático (`engine/.cargo/config.toml`).
-- Jogar junto (Rustmit 1.1+, feature `pad` do servidor): quem assiste pede ("Pedir para jogar" no painel "Na sala"),
+- Jogar junto (Rustmit 1.0.1+ / Transmit 1.4.2+, feature `pad` do servidor): quem assiste pede ("Pedir para jogar" no painel "Na sala"),
   quem transmite libera na faixa "Jogar junto" do `LivePanel` (ou no aviso) e cada pessoa liberada vira um controle de
   Xbox 360 virtual no PC de quem transmite (`AudioHelper pad`, crate `vigem-client`; precisa do driver **ViGEmBus**
   instalado só nesse PC; sem ele o helper responde `nodriver` e a interface linka o download). Até 4 (o servidor dá os
@@ -290,7 +291,7 @@ prints; log `MOUSE` e `[mouse]`), `theater`, `picker`, `livepicker`, `settings`,
   o jogador 1: quem transmite precisa desconectar o próprio controle antes de liberar. Não confiar no `get_user_index`
   do ViGEm (respondeu 0 para dois controles ao mesmo tempo). **Confirmado num jogo** com 2 amigos pela internet
   (Transmit 1.4.2, 04/12/2026). No Transmit o pad vem do `PadHelper.exe` (`npm run build:pad`); aqui do `AudioHelper`.
-- Jogar junto, números fixos (Rustmit 1.0.2+, feature `padslot` do servidor): o "jogador N" da HUD é o índice N-1 do
+- Jogar junto, números fixos (Rustmit 1.0.2+ / Transmit 1.4.3+, feature `padslot` do servidor): o "jogador N" da HUD é o índice N-1 do
   XInput de verdade. O Windows dá a um controle novo o **menor índice livre**; o helper (`plug` em `engine/src/pad.rs`)
   ocupa os índices livres antes do pedido com controles temporários, liga o de verdade e tira os temporários (testado
   com o driver real: pedir 3, 1, 2, tirar o 1 e pedir de novo cai sempre no número certo). O índice que ele ganhou é
@@ -304,7 +305,7 @@ prints; log `MOUSE` e `[mouse]`), `theater`, `picker`, `livepicker`, `settings`,
   novo com o mesmo apelido; "Parar de jogar"/"Tirar" não guardam. O último número de cada apelido fica em
   `settings.padSlots` (o "Liberar" do aviso usa ele se estiver livre). HUD: `PadStrip`/`PadSlot` no `LivePanel.tsx`
   (pontinho acende com o controle fora do repouso, `padActive`).
-- Mouse e teclado (Rustmit, feature `input` do servidor; **jogos simples**, não FPS): quem transmite libera cada pessoa
+- Mouse e teclado (Rustmit 1.0.3+ / Transmit 1.4.4+, feature `input` do servidor; **jogos simples**, não FPS): quem transmite libera cada pessoa
   na linha "Mouse e teclado" da faixa "Jogar junto" (`InputRow`, `grantInput`). Cada uma ganha uma **seta própria na cor
   dela, sem nome** (pedido do usuário; cor = `cursorColor(apelido)`, igual em todo mundo). No PC de quem transmite a seta é
   uma janelinha layered por pessoa do `AudioHelper input` (`engine/src/input.rs`), por cima de tudo, sem pegar clique e

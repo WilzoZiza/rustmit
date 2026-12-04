@@ -401,7 +401,7 @@ const methods = {
   },
   async stopWatching(c, { liveId } = {}) { leaveWatch(c, liveId); return {}; },
 
-  // ----- jogar junto (Rustmit 1.1+): quem assiste pede, quem transmite libera e cada pessoa liberada vira um controle
+  // ----- jogar junto (Transmit 1.4.2+ / Rustmit 1.0.1+): quem assiste pede, quem transmite libera e cada pessoa liberada vira um controle
   // virtual no PC dele (até 4, como no Xbox). Os comandos do controle vêm pelo "pad" (sem resposta, ver abaixo).
   async padAsk(c, { liveId }) {
     const { l } = viewerOf(c, liveId); if (!l) throw new Error("Essa transmissão já acabou");
