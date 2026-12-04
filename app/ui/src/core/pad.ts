@@ -96,15 +96,28 @@ function pickPad(): Gamepad | null {
   return list.find(g => g.mapping === "standard") || list[0] || null;
 }
 
+// "Xbox 360 Controller (XInput STANDARD GAMEPAD)" → "Xbox 360 Controller"; "Unknown Gamepad (Vendor: 2dc8 ...)" → fabricante
+const VENDORS: Record<string, string> = { "045e": "Xbox", "054c": "PlayStation", "057e": "Nintendo", "2dc8": "8BitDo", "046d": "Logitech", "0f0d": "Hori", "0e6f": "PDP", "24c6": "PowerA" };
+function padName(g: Gamepad) {
+  const n = g.id.replace(/\s*\(.*$/, "").trim();
+  const v = /Vendor: ([0-9a-f]{4})/i.exec(g.id)?.[1]?.toLowerCase();
+  return !n || /^unknown/i.test(n) ? `Controle ${v && VENDORS[v] ? VENDORS[v] : "genérico"}` : n;
+}
+
 let timer: any = null, lastSent = "", lastAt = 0, padIdx = -1;
 function poll() {
   const mine = get().pad.mine;
   if (!mine) return stopPoll();
   const g = pickPad();
-  const name = g ? g.id.replace(/\s*\(.*$/, "") || "Controle" : "";
-  if (name !== get().pad.device) setPad({ device: name });
+  const name = g ? padName(g) : "", odd = !!g && g.mapping !== "standard";
+  if (name !== get().pad.device || odd !== get().pad.odd) {
+    setPad({ device: name, odd });
+    if (g) log("[controle] usando", g.id, "mapeamento:", g.mapping || "nenhum");
+  }
   padIdx = g ? g.index : -1;
-  const s = g ? readPad(g) : [0, 0, 0, 0, 0, 0, 0];
+  // Sem o mapeamento "standard" (controle em modo DirectInput, ex.: 8BitDo fora do modo Xbox) cada marca põe os botões
+  // e eixos num lugar: um analógico parado chegava como "todo para cima". Melhor não mandar nada do que girar a câmera.
+  const s = g && !odd ? readPad(g) : [0, 0, 0, 0, 0, 0, 0];
   const key = s.join(" "), now = performance.now();
   if (key !== lastSent || now - lastAt > 500) {
     conn.fire("pad", { l: mine.liveId, s });
