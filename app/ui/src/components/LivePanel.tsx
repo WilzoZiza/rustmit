@@ -5,7 +5,9 @@ import { openPicker } from "@/core/session";
 import { stopLive, removeSource, MAX_SOURCES } from "@/core/live";
 import { appChecked, peaks, setAppChecked, setAppVolume } from "@/core/audio";
 import { S, saveSettings } from "@/core/settings";
-import { canPad, grantPad, dismissAsk, VIGEM_URL } from "@/core/pad";
+import { canPad, canPadSlot, grantPad, dismissAsk, dropReserved, freeSlots, padActive, VIGEM_URL } from "@/core/pad";
+import type { Viewer } from "@/core/store";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Slider } from "@/components/ui/slider";
@@ -60,37 +62,121 @@ export function LivePanel() {
   );
 }
 
-// Jogar junto: quem está assistindo pode ganhar um controle de Xbox virtual neste PC (até 4)
+// Jogar junto (HUD de quem transmite): os 4 números de jogador, quem está em cada um e quem pode entrar. Cada número é
+// um controle virtual fixo neste PC; quem cai deixa o lugar guardado e volta para ele.
 function PadStrip() {
   const live = useApp(s => s.live), pad = useApp(s => s.pad);
   if (!live || !live.viewers.length || !canPad()) return null;
   const asked = new Set(pad.asks.map(a => a.id));
-  const used = live.viewers.filter(v => v.pad != null).length;
+  const holder = (n: number) => live.viewers.find(v => v.pad === n);
+  const waiting = live.viewers.filter(v => v.pad == null).sort((a, b) => +asked.has(b.id) - +asked.has(a.id));
+  const choose = canPadSlot();
   return (
-    <div data-slot="pad-strip" className="chamfer glass mx-3 mt-2 flex flex-wrap items-center gap-2 rounded-xl border px-4 py-2.5">
-      <span className="flex items-center gap-1.5 text-sm font-semibold"><GameController size={18} weight="fill" className="text-primary" /> Jogar junto</span>
-      {pad.driver === "missing"
-        ? <span className="text-xs text-muted-foreground">Falta o driver de controle virtual (ViGEmBus) neste PC. <a href={VIGEM_URL} target="_blank" className="text-primary underline">Baixar</a> e tentar de novo.</span>
-        : <span className="text-xs text-muted-foreground">{used ? `${used} de 4 controles em uso` : "Libere alguém para jogar com o controle dele."}</span>}
-      <div className="ml-auto flex flex-wrap items-center gap-1.5">
-        {live.viewers.map(v => {
-          const on = v.pad != null, ask = asked.has(v.id);
-          return (
-            <div key={v.id} className={cn("chamfer-sm flex items-center gap-1.5 rounded-full border py-0.5 pr-0.5 pl-1", on && "border-primary/60 bg-primary/10", ask && !on && "border-primary animate-pulse")}>
-              <Avatar nick={v.nick} size={20} />
-              <span className="max-w-32 truncate text-xs">{v.nick}</span>
-              {on && <span className="flex shrink-0 items-center gap-0.5 text-[11px] font-semibold text-primary"><GameController size={13} weight="fill" />{v.pad! + 1}</span>}
-              {ask && !on && <span className="shrink-0 text-[11px] text-primary">quer jogar</span>}
-              {on
-                ? <Button size="xs" variant="ghost" className="chamfer-sm h-6 px-2 text-xs" onClick={() => grantPad(v.id, false)}>Tirar</Button>
-                : <Button size="xs" variant={ask ? "default" : "secondary"} className="chamfer-sm h-6 px-2 text-xs" disabled={used >= 4} onClick={() => grantPad(v.id, true)}>Liberar</Button>}
-              {ask && !on && <IconBtn icon={X} label="Recusar" size={12} className="size-6" onClick={() => dismissAsk(v.id)} />}
-            </div>
-          );
-        })}
+    <div data-slot="pad-strip" className="chamfer glass mx-3 mt-2 rounded-xl border px-4 py-2.5">
+      <div className="flex items-center gap-2">
+        <span className="flex items-center gap-1.5 text-sm font-semibold"><GameController size={18} weight="fill" className="text-primary" /> Jogar junto</span>
+        {pad.driver === "missing"
+          ? <span className="text-xs text-muted-foreground">Falta o driver de controle virtual (ViGEmBus) neste PC. <a href={VIGEM_URL} target="_blank" className="text-primary underline">Baixar</a> e tentar de novo.</span>
+          : <span className="text-xs text-muted-foreground">Cada número é fixo: quem cair volta no mesmo lugar.</span>}
       </div>
+      <div className="mt-2 grid grid-cols-4 gap-2">
+        {[0, 1, 2, 3].map(n => <PadSlot key={n} n={n} v={holder(n)} res={pad.reserved.find(r => r.slot === n)} phys={pad.xi[n] === "p"}
+          real={pad.real[n]} choose={choose} others={live.viewers} waiting={waiting} asked={asked} />)}
+      </div>
+      {waiting.length > 0 && (
+        <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t pt-2">
+          <span className="text-xs text-muted-foreground">Assistindo:</span>
+          {waiting.map(v => {
+            const ask = asked.has(v.id), free = freeSlots(v.nick);
+            return (
+              <div key={v.id} data-slot="pad-viewer" className={cn("chamfer-sm flex items-center gap-1.5 rounded-full border py-0.5 pr-0.5 pl-1", ask && "border-primary animate-pulse")}>
+                <Avatar nick={v.nick} size={20} />
+                <span className="max-w-32 truncate text-xs">{v.nick}</span>
+                {ask && <span className="shrink-0 text-[11px] text-primary">quer jogar</span>}
+                {choose
+                  ? <span className="flex gap-0.5">{[0, 1, 2, 3].map(n => (
+                      <Button key={n} size="xs" variant={ask && free[0] === n ? "default" : "secondary"} className="chamfer-sm h-6 min-w-6 px-1.5 text-xs" disabled={!free.includes(n)}
+                        title={free.includes(n) ? `Liberar como jogador ${n + 1}` : `O jogador ${n + 1} não está livre`} onClick={() => grantPad(v.id, true, n)}>{n + 1}</Button>))}</span>
+                  : <Button size="xs" variant={ask ? "default" : "secondary"} className="chamfer-sm h-6 px-2 text-xs" disabled={!free.length} onClick={() => grantPad(v.id, true)}>Liberar</Button>}
+                {ask && <IconBtn icon={X} label="Recusar" size={12} className="size-6" onClick={() => dismissAsk(v.id)} />}
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
+}
+
+type PadSlotProps = { n: number; v?: Viewer; res?: { slot: number; nick: string }; phys: boolean; real?: number; choose: boolean;
+  others: Viewer[]; waiting: Viewer[]; asked: Set<string> };
+function PadSlot({ n, v, res, phys, real, choose, others, waiting, asked }: PadSlotProps) {
+  const label = <span className="text-xs text-muted-foreground">Jogador {n + 1}</span>;
+  const box = "chamfer-sm flex min-h-[92px] min-w-0 flex-col gap-1.5 rounded-lg border p-2";
+  if (v) {
+    // trocar de número: com outra pessoa que joga (as duas trocam) ou para um número livre
+    const targets = [0, 1, 2, 3].filter(m => m !== n);
+    return (
+      <div data-slot="pad-slot" data-n={n} className={cn(box, "border-primary/60 bg-primary/10")}>
+        <div className="flex items-center justify-between">{label}<ActDot n={n} /></div>
+        <div className="flex min-w-0 items-center gap-1.5"><Avatar nick={v.nick} size={22} /><b className="truncate text-sm">{v.nick}</b></div>
+        {real != null && real >= 0 && real !== n && <span className="text-[11px] text-destructive">No Windows ficou como jogador {real + 1}</span>}
+        <div className="mt-auto flex gap-1">
+          {choose && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild><Button size="xs" variant="secondary" className="chamfer-sm h-6 px-2 text-xs">Trocar</Button></DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="chamfer min-w-48">
+                {targets.map(m => {
+                  const o = others.find(x => x.pad === m);
+                  return <DropdownMenuItem key={m} onSelect={() => grantPad(v.id, true, m)}>Jogador {m + 1}{o ? ` (troca com ${o.nick})` : ""}</DropdownMenuItem>;
+                })}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+          <Button size="xs" variant="ghost" className="chamfer-sm h-6 px-2 text-xs" onClick={() => grantPad(v.id, false)}>Tirar</Button>
+        </div>
+      </div>
+    );
+  }
+  if (res) return (
+    <div data-slot="pad-slot" data-n={n} className={cn(box, "border-dashed")}>
+      {label}
+      <div className="flex min-w-0 items-center gap-1.5"><Avatar nick={res.nick} size={22} /><span className="truncate text-sm">{res.nick}</span></div>
+      <span className="text-[11px] text-muted-foreground">Saiu: o lugar fica guardado</span>
+      <Button size="xs" variant="ghost" className="chamfer-sm mt-auto h-6 self-start px-2 text-xs" onClick={() => dropReserved(n)}>Liberar vaga</Button>
+    </div>
+  );
+  if (phys) return (
+    <div data-slot="pad-slot" data-n={n} className={cn(box, "bg-muted/40")}>
+      {label}
+      <span className="flex items-center gap-1.5 text-sm"><GameController size={16} /> Controle deste PC</span>
+      <span className="text-[11px] text-muted-foreground">Já ocupa esse número no Windows</span>
+    </div>
+  );
+  return (
+    <div data-slot="pad-slot" data-n={n} className={box}>
+      {label}
+      <span className="text-sm text-muted-foreground">Livre</span>
+      {choose && waiting.length > 0 && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild><Button size="xs" variant="secondary" className="chamfer-sm mt-auto h-6 self-start px-2 text-xs">Colocar alguém</Button></DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="chamfer min-w-48">
+            {waiting.map(w => <DropdownMenuItem key={w.id} onSelect={() => grantPad(w.id, true, n)}>{w.nick}{asked.has(w.id) ? " (quer jogar)" : ""}</DropdownMenuItem>)}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+    </div>
+  );
+}
+
+// Pontinho que acende enquanto quem está nesse controle aperta algo (lido ~10x/s, sem re-renderizar o React)
+function ActDot({ n }: { n: number }) {
+  const ref = React.useRef<HTMLSpanElement>(null);
+  React.useEffect(() => {
+    const t = setInterval(() => { if (ref.current) ref.current.dataset.on = padActive(n) ? "1" : ""; }, 100);
+    return () => clearInterval(t);
+  }, [n]);
+  return <span ref={ref} title="Acende quando a pessoa aperta algo" className="size-2 rounded-full bg-muted-foreground/30 transition-colors data-[on=1]:bg-primary" />;
 }
 
 // Mixer: um cartão por app com som (marcar, volume, medidor). Dá para arrastar e reordenar.

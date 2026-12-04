@@ -46,7 +46,7 @@ export async function init() {
   const nick = s.nick || "";
   if (appInfo.autotest === "rooms" || appInfo.autotest === "loginsettings" || appInfo.autotest === "autostart" || appInfo.autotest === "soundszip" || appInfo.autotest === "soundspack") return runAutotest(appInfo.autotest);   // começam na tela inicial
   if (["hostserver", "hostpass", "update"].includes(appInfo.autotest)) return doHost("dono-" + Math.random().toString(36).slice(2, 5));
-  if (appInfo.autotest) return doLogin(appInfo.autotestServer, appInfo.autotestPassword, appInfo.autotest + "-" + Math.random().toString(36).slice(2, 5), false);
+  if (appInfo.autotest) return doLogin(appInfo.autotestServer, appInfo.autotestPassword, appInfo.autotestNick || appInfo.autotest + "-" + Math.random().toString(36).slice(2, 5), false);
   if (s.hostEnabled && s.autoLogin && nick) doHost(nick);
   else if (s.autoLogin && s.server && s.password && nick) doLogin(s.server, s.password, nick, true);
 }

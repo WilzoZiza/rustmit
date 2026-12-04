@@ -226,7 +226,7 @@ const methods = {
     log(`entrou: ${nick} (v${version || "?"})`);
     dropDuplicates(c);
     setTimeout(pushPresence, 0);
-    return { id: c.id, owner: c.owner, lives: livesList(), users: usersList(), rtpCapabilities: null, features: ["multiwatch", "avatar", "peek", "kick", "appaudio", "pad"] };
+    return { id: c.id, owner: c.owner, lives: livesList(), users: usersList(), rtpCapabilities: null, features: ["multiwatch", "avatar", "peek", "kick", "appaudio", "pad", "padslot"] };
   },
   // Espiar a sala sem entrar (seletor de salas do app): quem está online e quem está ao vivo. Pede a senha
   // (a mesma prova do login), não aparece para ninguém e a conexão é fechada pelo app logo depois.
@@ -373,19 +373,32 @@ const methods = {
     pushRoom(l);
     return {};
   },
-  async padGrant(c, { id, on }) {
+  // `slot` (0..3, feature "padslot") escolhe o número do jogador. Se ele já é de outra pessoa que joga, as duas trocam
+  // de lugar (quem ainda não jogava não pode tomar o lugar de ninguém). Sem `slot`: o primeiro livre (apps antigos).
+  async padGrant(c, { id, on, slot: want }) {
     const l = lives.get(c.liveId); if (!l) throw new Error("Você não está ao vivo");
     const v = l.viewers.get(id); if (!v) throw new Error("Essa pessoa não está assistindo");
+    let moved = null;
     if (!on) l.pads.delete(id);
-    else if (!l.pads.has(id)) {
+    else if (Number.isInteger(want) && want >= 0 && want < 4) {
+      const otherId = [...l.pads].find(([pid, n]) => n === want && pid !== id)?.[0];
+      if (otherId) {
+        if (!l.pads.has(id)) throw new Error(`O jogador ${want + 1} já é de ${l.viewers.get(otherId)?.client.nick || "outra pessoa"}`);
+        l.pads.set(otherId, l.pads.get(id));
+        moved = otherId;
+      }
+      l.pads.set(id, want);
+    } else if (!l.pads.has(id)) {
       const used = new Set(l.pads.values());
       const slot = [0, 1, 2, 3].find(n => !used.has(n));
       if (slot === undefined) throw new Error("Já tem 4 pessoas jogando");
       l.pads.set(id, slot);
     }
     const slot = l.pads.has(id) ? l.pads.get(id) : null;
-    log(`${c.nick} ${on ? "liberou" : "tirou"} o controle de ${v.client.nick}`);
+    log(`${c.nick} ${on ? "liberou" : "tirou"} o controle de ${v.client.nick}${slot != null ? ` (jogador ${slot + 1})` : ""}`);
     notify(v.client.ws, "padGrant", { liveId: l.id, slot });
+    const o = moved && l.viewers.get(moved);
+    if (o) { log(`${o.client.nick} foi para o jogador ${l.pads.get(moved) + 1}`); notify(o.client.ws, "padGrant", { liveId: l.id, slot: l.pads.get(moved) }); }
     pushRoom(l);
     return { slot };
   },
