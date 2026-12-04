@@ -239,3 +239,7 @@ tela inicial; "Baixar pacote" de `TRANSMITADA_SOUNDS_PACK_URL`; log `PACOTE`), `
   resposta** (tratado antes do roteamento de métodos no `server.js`) quando muda + a cada 0,5 s; o helper solta os
   botões depois de 1,5 s sem nada (`solto`). Vibração do jogo: helper `rumble` → `padFx` → `padRumble` → `vibrationActuator`.
   Hoje vai pelo WebSocket (TCP); dá para trocar por DataChannel do mediasoup se o atraso incomodar. Teclado/mouse: não feito.
+  Controle sem mapeamento `standard` (ex.: 8BitDo em modo DirectInput, "Unknown Gamepad (Vendor: 2dc8 ...)") manda
+  botões/eixos fora do lugar (analógico parado = "todo para cima"): o app não manda nada e pede o modo Xbox/XInput
+  (`pad.odd`). O controle só aparece na Gamepad API depois de um botão com a janela em foco. Teste com controle de
+  verdade: autotest `padreal` (60 s logando `PAD real`; o `padhost` com `TRANSMITADA_PAD_FAKE=1` loga `got <n> <botões> lt= rt=`).
