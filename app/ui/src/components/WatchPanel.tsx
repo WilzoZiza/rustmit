@@ -143,9 +143,11 @@ export function WatchPanel() {
         "[&:not([data-controls-visible])]:cursor-none [&:not([data-controls-visible])_*]:cursor-none!",
         "[&:not([data-controls-visible])_[data-hud]]:pointer-events-none [&:not([data-controls-visible])_[data-hud]]:opacity-0!")}>
         <MediaPlayerAudio ref={audioRef} className="hidden" />
-        {/* som de cada pessoa: cada app numa faixa (volume = geral × pessoa × app) ou, de app/servidor antigo, tudo junto */}
+        {/* som de cada pessoa: cada app numa faixa (volume = geral × pessoa × app) ou, de app/servidor antigo, tudo junto.
+            O volume da pessoa só vale assistindo 2+ (só aí ele tem controle: canal "Tudo" do mixer, canto da tela e painel
+            "Assistindo"); sobrando uma, quem manda é o volume geral, senão um 0% da pessoa deixava o som mudo sem controle. */}
         {watch.lives.flatMap(l => {
-          const base = master.muted || l.muted ? 0 : master.vol * l.vol;
+          const base = master.muted || (many && l.muted) ? 0 : master.vol * (many ? l.vol : 1);
           return l.apps.length ? l.apps.map(a => <PersonAudio key={`${l.liveId}:${a.slot}`} stream={a.stream} volume={a.muted ? 0 : base * a.vol} />)
             : [<PersonAudio key={l.liveId} stream={l.audio} volume={base} />];
         })}
@@ -352,7 +354,7 @@ function PeoplePanel({ onClose, bottom }: { onClose: () => void; bottom: boolean
   if (!watch) return null;
   const watched = new Set(watch.lives.map(l => l.liveId));
   const others = lives.filter(l => l.nick !== me && !watched.has(l.id));
-  const multiOk = canMulti(), full = watch.lives.length >= MAX_WATCH;
+  const multiOk = canMulti(), full = watch.lives.length >= MAX_WATCH, many = watch.lives.length > 1;
   return (
     <div className={cn("chamfer glass absolute right-3 z-30 flex w-[320px] flex-col gap-1 rounded-xl border p-3 shadow-xl", bottom ? "bottom-[196px]" : "bottom-[74px]")}
       onClick={e => e.stopPropagation()}>
@@ -363,14 +365,15 @@ function PeoplePanel({ onClose, bottom }: { onClose: () => void; bottom: boolean
           <div className="flex items-center gap-2">
             <Avatar nick={l.nick} size={24} />
             <span className="flex-1 truncate text-sm font-semibold">{l.nick}</span>
-            {watch.lives.length > 1 && <IconBtn icon={X} label={`Parar de assistir ${l.nick}`} size={14} className="size-7" onClick={() => closeLive(l.liveId)} />}
+            {many && <IconBtn icon={X} label={`Parar de assistir ${l.nick}`} size={14} className="size-7" onClick={() => closeLive(l.liveId)} />}
           </div>
-          <div className="flex items-center gap-2">
+          {/* volume da pessoa só com 2+ (com uma, o volume geral faz esse papel) */}
+          {many && <div className="flex items-center gap-2">
             <IconBtn icon={l.muted || l.vol === 0 ? SpeakerSlash : SpeakerHigh} label={l.muted ? "Ligar o som desta pessoa" : "Silenciar esta pessoa"} size={14} className="size-7" active={l.muted} onClick={() => togglePersonMute(l.liveId)} />
             <Slider min={0} max={1} step={0.01} value={[l.muted ? 0 : l.vol]} className="flex-1"
               onValueChange={v => setPersonVolume(l.liveId, v[0])} onValueCommit={v => setPersonVolume(l.liveId, v[0], true)} />
             <span className="w-9 text-right text-xs text-muted-foreground tabular-nums">{Math.round((l.muted ? 0 : l.vol) * 100)}%</span>
-          </div>
+          </div>}
         </div>
       ))}
       <SectionTitle icon={UserPlus}>Assistir junto</SectionTitle>

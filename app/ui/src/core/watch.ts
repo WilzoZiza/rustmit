@@ -13,6 +13,14 @@ type W1 = { liveId: string; nick: string; device?: any; transport?: any; consume
 const W = new Map<string, W1>();
 let statsTimer: any = null;
 const pending = new Map<string, any>();   // apelido → espera a pessoa voltar (a conexão dela caiu)
+// Transmissões que acabaram: o servidor manda o "liveEnded" antes da lista nova, e o checkPending achava a mesma
+// transmissão (velha) do apelido e dava "Essa transmissão já acabou" em vez de esperar a pessoa voltar.
+const ended = new Set<string>();
+// Mudo de cada pessoa e de cada app dela: dura a sessão, para voltar igual se a transmissão cair ou reiniciar
+// (o volume fica salvo nas configurações: personVol / watchAppVol)
+const mutes = new Set<string>();
+const muteKey = (nick: string, exe?: string) => (exe ? `${nick}\n${exe}` : nick);
+const keepMute = (key: string, on: boolean) => { if (on) mutes.add(key); else mutes.delete(key); return on; };
 
 export function watchingId() { return W.size ? [...W.keys()][0] : null; }
 // Servidor 1.1.2+ deixa assistir várias transmissões; os antigos só uma (trocar = sair da anterior)
@@ -27,7 +35,7 @@ export async function watchLive(l: LiveItem, add = false) {
   if (!add) leaveWatch(true);
   pending.delete(l.nick);
   const e: WatchLive = { liveId: l.id, nick: l.nick, title: l.title || "", tiles: [], audio: null, apps: [], room: { owner: { nick: l.nick }, viewers: [] },
-    overlay: { text: `Conectando à transmissão de ${l.nick}…`, spinner: true }, vol: S().personVol?.[l.nick] ?? 1, muted: false };
+    overlay: { text: `Conectando à transmissão de ${l.nick}…`, spinner: true }, vol: S().personVol?.[l.nick] ?? 1, muted: mutes.has(muteKey(l.nick)) };
   // a mesma pessoa voltando (a conexão dela caiu) substitui o quadro antigo
   if (add) for (const x of get().watch!.lives) if (x.nick === l.nick && x.liveId !== l.id) drop(x.liveId, true);
   set(s => {
@@ -93,7 +101,7 @@ async function consumeAll(w: W1) {
       const exe = p.exe || p.label || p.slot;
       const same = prev && prev.exe === exe;
       const app: AppAudio = { slot: p.slot, exe, name: p.label || exe.replace(/\.exe$/i, ""), icon: p.icon || null, stream: new MediaStream([c.track]),
-        vol: same ? prev.vol : S().watchAppVol?.[w.nick]?.[exe] ?? 1, muted: same ? prev.muted : false };
+        vol: same ? prev.vol : S().watchAppVol?.[w.nick]?.[exe] ?? 1, muted: same ? prev.muted : mutes.has(muteKey(w.nick, exe)) };
       apps = prev ? apps.map(a => (a.slot === p.slot ? app : a)) : [...apps, app];
       log("som do app", w.nick + ":", exe, p.slot);
     } else if (p.kind === "audio") {
@@ -131,6 +139,7 @@ conn.on("producerClosed", ({ liveId, slot }: any) => {
 });
 conn.on("room", (room: any) => { if (W.has(room.liveId)) setWL(room.liveId, { room }); });
 conn.on("liveEnded", ({ liveId, reason }: any) => {
+  ended.add(liveId);
   const w = W.get(liveId); if (!w) return;
   const nick = w.nick;
   drop(liveId, false);
@@ -163,19 +172,21 @@ export function toggleSolo(key: string) {
   setWatch({ solo: get().watch!.solo === key ? null : key });
 }
 
-// Volume de cada pessoa (multiplica o volume geral do player); fica salvo pelo apelido
+// Volume de cada pessoa (multiplica o volume geral do player); fica salvo pelo apelido. Só vale assistindo 2+ pessoas
+// (WatchPanel): é quando ele tem controle na tela.
 export function setPersonVolume(liveId: string, vol: number, persist = false) {
   const e = entry(liveId); if (!e) return;
-  setWL(liveId, { vol, muted: vol === 0 ? e.muted : false });
+  setWL(liveId, { vol, muted: keepMute(muteKey(e.nick), vol === 0 && e.muted) });
   if (persist) saveSettings({ personVol: { ...(S().personVol || {}), [e.nick]: vol } });
 }
-export function togglePersonMute(liveId: string) { const e = entry(liveId); if (e) setWL(liveId, { muted: !e.muted }); }
+export function togglePersonMute(liveId: string) { const e = entry(liveId); if (e) setWL(liveId, { muted: keepMute(muteKey(e.nick), !e.muted) }); }
 
 // Volume de cada app de quem transmite (só para você; multiplica o da pessoa e o geral); salvo por apelido + exe
 export function setAppVolume(liveId: string, slot: string, vol: number, persist = false) {
   const e = entry(liveId); if (!e) return;
   const a = e.apps.find(x => x.slot === slot); if (!a) return;
-  setWL(liveId, { apps: e.apps.map(x => (x.slot === slot ? { ...x, vol, muted: vol === 0 ? x.muted : false } : x)) });
+  const muted = keepMute(muteKey(e.nick, a.exe), vol === 0 && a.muted);
+  setWL(liveId, { apps: e.apps.map(x => (x.slot === slot ? { ...x, vol, muted } : x)) });
   if (persist) {
     const all = S().watchAppVol || {};
     saveSettings({ watchAppVol: { ...all, [e.nick]: { ...(all[e.nick] || {}), [a.exe]: vol } } });
@@ -198,7 +209,9 @@ export async function audioStats() {
 }
 export function toggleAppMute(liveId: string, slot: string) {
   const e = entry(liveId); if (!e) return;
-  setWL(liveId, { apps: e.apps.map(x => (x.slot === slot ? { ...x, muted: !x.muted } : x)) });
+  const a = e.apps.find(x => x.slot === slot); if (!a) return;
+  const muted = keepMute(muteKey(e.nick, a.exe), !a.muted);
+  setWL(liveId, { apps: e.apps.map(x => (x.slot === slot ? { ...x, muted } : x)) });
 }
 
 // Fecha os objetos de uma transmissão (tell = avisar o servidor)
@@ -247,7 +260,7 @@ export function waitForNick(nick: string) {
 }
 export function checkPending(lives: LiveItem[]) {
   for (const nick of [...pending.keys()]) {
-    const l = lives.find(x => x.nick === nick);
+    const l = lives.find(x => x.nick === nick && !ended.has(x.id));
     if (l) { clearTimeout(pending.get(nick)); pending.delete(nick); watchLive(l, true); }
   }
 }

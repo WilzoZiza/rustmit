@@ -319,6 +319,21 @@ export async function runAutotest(kind: string) {
       log("APPMIX teatro: seta", !!document.querySelector("[data-slot='mixer-toggle']"), "mixer", !!document.querySelector("[data-slot='mixer']"));
       await sleep(5000);
       log("APPMIX chegando depois:", (await audioStats()).join(" | "));
+      // quem transmite reinicia (fechar e abrir o "host" com o mesmo apelido): cada app volta com o volume e o mudo de antes
+      const old = get().watch!.lives[0];
+      const faixas = (l?: typeof old) => l?.apps.map(a => `${a.exe}=${a.muted ? "mudo" : Math.round(a.vol * 100) + "%"}`).join(" ") || "nenhuma";
+      log("APPMIX antes de reiniciar:", faixas(old));
+      let now = old;
+      for (let i = 0; i < 90 && (now.liveId === old.liveId || now.apps.length < old.apps.length); i++) { await sleep(1000); now = get().watch?.lives[0] || now; }
+      if (now.liveId === old.liveId) log("APPMIX reinício: não houve");
+      else {
+        await sleep(1500); now = get().watch!.lives[0];
+        const els = [...document.querySelectorAll("[data-slot='person-audio']")] as HTMLAudioElement[];
+        log("APPMIX depois de reiniciar:", faixas(now), "| elementos:", els.map(a => a.volume.toFixed(2)).join(" "));
+        wiggle(); await sleep(300);
+        if (!document.querySelector("[data-slot='mixer']")) (document.querySelector("[data-slot='mixer-toggle']") as HTMLElement | null)?.click();
+        await sleep(800); await T.shot("mixer-reiniciou");
+      }
     } else if (kind === "multilive") {
       // assiste duas pessoas ao mesmo tempo (rodar dois "host" antes), mexe no volume de uma e fecha a outra
       while (get().lives.length < 2) await sleep(500);
@@ -349,8 +364,24 @@ export async function runAutotest(kind: string) {
       document.querySelectorAll<HTMLElement>("[data-hud]").forEach(x => (x.style.opacity = ""));
       wiggle(); log("HUD multilive, mexeu no centro:", hud()); await sleep(1000); log("HUD multilive, centro 1 s parado:", hud());
       wiggle(0.25); log("HUD multilive, mexeu numa tela:", hud()); await sleep(1000); log("HUD multilive, 1 s parado:", hud()); await sleep(2800); log("HUD multilive, 3,8 s parado:", hud()); await T.shot("multilive-parado");
-      closeLive(w.lives[1].liveId); await sleep(2500);
-      log("MULTILIVE depois de fechar uma:", get().watch!.lives.map(l => l.nick).join(", "), "| online:", JSON.stringify(get().users.map(u => [u.nick, (u as any).watchingAll])));
+      // a outra pessoa para de transmitir com o volume da primeira em 0% (bug: ficava muda e sem controle na tela)
+      const [first, other] = w.lives;
+      const som = () => [...document.querySelectorAll<HTMLAudioElement>("[data-slot='person-audio']")].map(x => x.volume.toFixed(2)).join(" ");
+      const canais = () => [...document.querySelectorAll("[data-slot='mixer-strip']")].map(x => x.getAttribute("title")).join(", ") || "nenhum";
+      const controles = () => `mixer: ${canais()} | volume nas telas: ${document.querySelectorAll("[data-slot='person-volume']").length}`;
+      setPersonVolume(first.liveId, 0, true);
+      wiggle(); await sleep(300); (document.querySelector("[data-slot='mixer-toggle']") as HTMLElement | null)?.click(); await sleep(800);
+      log("MULTILIVE", first.nick, "em 0%: som", som(), "|", controles()); await T.shot("multilive-mixer");
+      conn.emit("liveEnded", { liveId: other.liveId, reason: "encerrado" }); await sleep(1500);   // o mesmo aviso que o servidor manda
+      wiggle(); await sleep(300);
+      log("MULTILIVE depois que", other.nick, "parou:", get().watch!.lives.map(l => l.nick).join(", "), "| som", som(), "|", controles()); await T.shot("multilive-parou");
+      // a outra volta: o volume baixo da primeira vale de novo, com o controle à vista
+      const back = get().lives.find(l => l.nick === other.nick);
+      if (back) { await watchLive(back, true); await sleep(5000); wiggle(); await sleep(300); log("MULTILIVE", other.nick, "voltou: som", som(), "|", controles()); await T.shot("multilive-voltou"); }
+      (document.querySelector("[data-slot='mixer-toggle']") as HTMLElement | null)?.click(); await sleep(300);
+      setPersonVolume(first.liveId, 0.3, true);
+      closeLive(get().watch!.lives.find(l => l.nick === other.nick)?.liveId || other.liveId); await sleep(2500);
+      log("MULTILIVE depois de fechar uma:", get().watch!.lives.map(l => l.nick).join(", "), "| som", som(), "| online:", JSON.stringify(get().users.map(u => [u.nick, (u as any).watchingAll])));
       await T.shot("multilive-uma");
     } else if (kind === "picker") {
       openPicker(); await sleep(2500); await T.shot("picker");

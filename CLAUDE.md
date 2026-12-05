@@ -126,6 +126,16 @@ rustmit-hook --example fakegame`), que registra o que chega, a seta que o jogo v
   aparece no hover da tela; passar o mouse no botão abre o slider com a %; clique silencia), além do painel "Assistindo".
   Fica no canto do vídeo de verdade (fora das faixas pretas) e sobe acima de qualquer `media-player-controls` (barra,
   botões do teatro). Para o `pointerdown` (senão arrastar o slider arrasta a tela). Autotest `multilive` loga o canto.
+  **Só vale assistindo 2+** (é quando ele tem controle: este botão, o canal "Tudo" do mixer e o slider do painel
+  "Assistindo"); com uma pessoa só, o volume geral faz esse papel. Antes, um amigo abaixou uma pessoa para 0%, a outra
+  parou de transmitir e o som ficou mudo sem nenhum controle à vista (o 0% fica salvo e valia até em outro dia). Autotest
+  `multilive` loga o som com a primeira em 0% antes/depois de a outra parar e quando ela volta.
+- Mudo (pessoa e cada app no mixer): lembrado na sessão por apelido (+ exe) em `watch.ts` (`mutes`), para voltar igual
+  quando a transmissão cai/reinicia (o volume já vinha do `personVol`/`watchAppVol`). Autotest `appmix` com o `host`
+  fechado e aberto de novo com o mesmo `TRANSMITADA_NICK` loga `APPMIX depois de reiniciar`.
+- Esperar quem caiu voltar: o servidor manda o `liveEnded` ANTES da lista nova de transmissões; o `checkPending` ignora
+  as transmissões que já acabaram (`ended` em `watch.ts`). Sem isso ele achava a transmissão velha do mesmo apelido e
+  mostrava "Erro: Essa transmissão já acabou" em vez de reconectar sozinho.
 - O CLI do shadcn importa `cn` de `"cn"` e ícones de `lucide-react`: o `vite.config.ts` aponta esses imports para
   `lib/utils.ts` e para a ponte `lib/lucide-phosphor.tsx` (ícones Phosphor).
 - Atualização: o instalador assistido não reabre o app no modo silencioso; um "relançador" no `main.js` faz isso.
@@ -152,7 +162,8 @@ rustmit-hook --example fakegame`), que registra o que chega, a seta que o jogo v
 - Assistir várias pessoas: `watch.lives` (uma por transmissão; telas com `key` = `<liveId>:<espaço>`). Servidor 1.1.2+
   responde `features: ["multiwatch"]` no login e aceita `liveId` em consume/resume/pause/stopWatching; com servidor
   antigo (`canMulti()` falso) "assistir junto" vira troca. O som de cada pessoa toca no próprio `<audio>`; o do player é
-  só o volume geral (volume final = geral × o da pessoa, salvo em `settings.personVol` pelo apelido).
+  só o volume geral (volume final = geral × o da pessoa, salvo em `settings.personVol` pelo apelido; o da pessoa só
+  conta com 2+ transmissões abertas).
 - Cursor de jogo: quando um jogo esconde o cursor, o WebRTC do Chromium desenha a seta padrão no lugar (fica parada no
   meio da tela) e guarda essa imagem até o cursor mudar. O `getDisplayMedia({cursor:"never"})` é ignorado. Solução:
   `AudioHelper cursor` (só com transmissão ligada e `hideGameCursor` ligado) deixa a seta do sistema transparente com
@@ -226,7 +237,7 @@ rustmit-hook --example fakegame`), que registra o que chega, a seta que o jogo v
   `info.appAudio` no `startLive`). O servidor manda para cada espectador só o que ele entende: `consume` com `appAudio: true`
   recebe as faixas dos apps e não a mixagem; app antigo só a mixagem. Interface: seta (`MixerToggle`) ao lado do volume
   geral (barra e teatro) abre o `MixerPanel` (faders em pé com ícone; nome só no tooltip, a pedido); volume final = geral ×
-  pessoa × app, salvo em `settings.watchAppVol[apelido][exe]`. Apps desmarcados por quem transmite não viram faixa.
+  pessoa (só com 2+) × app, salvo em `settings.watchAppVol[apelido][exe]`. Apps desmarcados por quem transmite não viram faixa.
   `consume` é um de cada vez (fila no app `consumeQueued` e no servidor `v.lock`): faixas chegando em rajada consumiam o
   mesmo produtor duas vezes e o último "consume" apagava as telas. Captura de app que termina só fecha a faixa depois de 5 s.
 - Desempenho do áudio (1.4.1+): o `AudioHelper capture` junta ~20 ms por escrita e **não escreve silêncio** (pacote
