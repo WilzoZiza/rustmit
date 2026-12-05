@@ -1,7 +1,7 @@
 {
   "name": "rustmit",
   "productName": "Rustmit",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "private": true,
   "description": "Transmissão de tela em alta qualidade com áudio por aplicativo.",
   "main": "main.js",
