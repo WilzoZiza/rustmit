@@ -2,7 +2,8 @@
 
 O Rustmit é o Transmit (branch `main`, repositório WilzoZiza/transmitada) com o motor em Rust, como **app separado**:
 nome, pasta de dados, instalador, entrada do Windows e atualizador próprios (os dois podem estar instalados). Mesmo
-servidor e protocolo: um assiste o outro. Ver "Rustmit (app separado)" nas armadilhas.
+servidor e protocolo: um assiste o outro e entra no servidor do outro. Ver "Rustmit (app separado)" e
+"Transmit ↔ Rustmit" nas armadilhas.
 
 App desktop (Windows) para transmitir a tela para um grupo de amigos: até 4 telas/janelas, áudio por aplicativo,
 resolução nativa até ~120 fps, servidor próprio (SFU) e atualização automática. Tudo em português do Brasil
@@ -264,11 +265,23 @@ rustmit-hook --example fakegame`), que registra o que chega, a seta que o jogo v
   `%APPDATA%\Rustmit`, entrada `Run` `Rustmit`, regras `Rustmit (*)` no firewall, `GH_REPO` = `rustmit`. Na primeira
   vez (sem `settings.json`) `copyFromTransmit` copia `settings.json` + `sons` de `%APPDATA%\Transmitada` (tira as notas
   e põe `lastVersion` = versão atual); log `[dados]`. O `installer.nsh` NÃO apaga nada do Transmit. Mesmas portas
-  (7000/40000): o `busyPorts` impede os dois de hospedarem juntos. O pacote de sons continua na release `sons` do
+  (7000/40000): o `busyPorts` impede os dois de hospedarem juntos (o segundo entra no servidor do primeiro, abaixo). O pacote de sons continua na release `sons` do
   transmitada. Variáveis de teste continuam `TRANSMITADA_*`. Mudanças da `main` entram por merge (conflitos nos nomes).
   Identidade visual própria: logo animado `ui/public/logo-rustmit.png` (APNG 128 px do GIF, recorte seguindo o rosto),
   ícone `build/icon.*` no quadro do sorriso e tema padrão **Rustmit** (`DEFAULT_THEME` em `core/theme.ts`; verde da
   jaqueta + ciano do visor). Quem escolheu outro tema no Transmit continua com ele ao copiar os dados.
+- Transmit ↔ Rustmit (próxima versão: Rustmit 1.0.5 / Transmit 1.4.6): **um app entra no servidor do outro**.
+  `server/server.js` é **igual nas duas branches** (o Transmit também tem o `plainProduce`/`plainStats` e a feature
+  `plain`, sem usar): mudou o servidor numa, leva para a outra no mesmo commit. Cada app só usa o que o servidor
+  anuncia em `features` e cai para o modo antigo sem a feature (ex.: o Rustmit num servidor sem `plain` transmite pelo
+  WebRTC). Mesmo PC: se as portas já estão ocupadas ao hospedar, o `startHosting` devolve `busy` { port, other,
+  passwords } (a senha vem do `settings.json` do outro app, `OTHER` no `main.js`: no Rustmit = Transmitada/Transmit, na
+  main = Rustmit; perfil de teste olha o perfil de mesmo nome) e o `joinLocalServer` (`session.ts`) confere com `peek`
+  e entra em `127.0.0.1:<porta>` como dono, sem o cartão "Seu servidor". Apelido que já está na sala vira
+  "apelido (Rustmit)"/"apelido (Transmit)" (com o mesmo apelido um app esconde a transmissão do outro como "sua");
+  `sharedNick` guarda o apelido de verdade para trocar de sala. `hostEnabled` continua ligado: na próxima vez hospeda
+  ou entra de novo. Autotest `hostjoin` (com o outro app hospedando no mesmo `--profile` e `TRANSMITADA_HOST_TEST=1` +
+  `TRANSMITADA_HOST_PORT`/`_RTC` iguais): loga `JUNTO` e transmite.
 - Motor leve (Rust, **ligado por padrão no Rustmit**: `settings.nativeEngine !== false`, caixa "Motor leve (beta)" na qualidade): a
   tela principal (`v0`) vai por `AudioHelper video` = DXGI Desktop Duplication → cursor desenhado por shader →
   VideoProcessor BGRA→NV12 → MFT H.264 da placa (assíncrono, CBR, baixa latência, sem B-frames) → RTP (RFC 6184, MTU

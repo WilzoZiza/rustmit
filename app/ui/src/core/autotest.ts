@@ -19,7 +19,13 @@ export async function runAutotest(kind: string) {
   if (!kind) return;
   try {
     if (kind === "fpsbench") return fpsBench();
-    if (kind === "host" || kind === "hostserver") {
+    if (kind === "hostjoin") {
+      // Hospedar com o outro app (Transmit ↔ Rustmit, mesmo --profile) já hospedando nas mesmas portas: tem que entrar
+      // no servidor dele (sem "Seu servidor", como dono, com o nome do app junto ao apelido se for o mesmo) e transmitir
+      log("JUNTO", get().host ? "hospedando (não achou outro servidor)" : `entrou no servidor que já estava ligado como ${conn.nick}`,
+        "| na sala:", get().users.map((u: any) => u.nick + (u.owner ? " (dono)" : "")).join(", "));
+    }
+    if (kind === "host" || kind === "hostserver" || kind === "hostjoin") {
       const { srcs, screens: sc } = await screens();
       const want = get().appInfo.autotestSrc === "window" ? srcs.find((s: any) => s.type === "window") : sc[0];
       log("fonte de teste:", want.type, want.name);

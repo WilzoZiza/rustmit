@@ -299,7 +299,8 @@ const methods = {
     pushPresence();
     return { id: producer.id };
   },
-  // Motor nativo (app 1.5+): a tela vem do AudioHelper em RTP puro (sem WebRTC) para um PlainTransport. Quem assiste
+  // Motor leve do Rustmit: a tela vem do AudioHelper em RTP puro (sem WebRTC) para um PlainTransport. O Transmit não
+  // usa, mas o servidor dele também aceita (este arquivo é igual nas duas branches: um app entra no servidor do outro). Quem assiste
   // não muda nada: recebe pelo WebRTC como sempre. comedia: o servidor aprende o endereço pelo primeiro pacote.
   // Quem está no próprio PC (hospedando) manda para 127.0.0.1; de fora, para o IP anunciado (porta aleatória).
   async plainProduce(c, { slot, label, ssrc, payloadType, profileLevelId }) {

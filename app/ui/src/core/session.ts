@@ -8,7 +8,7 @@ import { refreshAudioApps } from "./audio";
 import { L, startLive, stopLive, restartLive, changeSource, addSource, recaptureForCursor } from "./live";
 import { watchLive, leaveWatch, waitForNick, checkPending, watchingId } from "./watch";
 import { runAutotest } from "./autotest";
-import { rememberRoom } from "./rooms";
+import { rememberRoom, peekRoom } from "./rooms";
 import { usersChanged, livesChanged, playSound } from "./sounds";
 
 // ---------------------------------------------------------------- início
@@ -45,7 +45,7 @@ export async function init() {
   if (appInfo.autotest === "fpsbench") return runAutotest("fpsbench");
   const nick = s.nick || "";
   if (appInfo.autotest === "rooms" || appInfo.autotest === "loginsettings" || appInfo.autotest === "autostart" || appInfo.autotest === "soundszip" || appInfo.autotest === "soundspack") return runAutotest(appInfo.autotest);   // começam na tela inicial
-  if (["hostserver", "hostpass", "update"].includes(appInfo.autotest)) return doHost("dono-" + Math.random().toString(36).slice(2, 5));
+  if (["hostserver", "hostpass", "update", "hostjoin"].includes(appInfo.autotest)) return doHost(appInfo.autotestNick || "dono-" + Math.random().toString(36).slice(2, 5));
   if (appInfo.autotest) return doLogin(appInfo.autotestServer, appInfo.autotestPassword, appInfo.autotestNick || appInfo.autotest + "-" + Math.random().toString(36).slice(2, 5), false);
   if (s.hostEnabled && s.autoLogin && nick) doHost(nick);
   else if (s.autoLogin && s.server && s.password && nick) doLogin(s.server, s.password, nick, true);
@@ -54,6 +54,7 @@ export async function init() {
 // ---------------------------------------------------------------- login / hospedar
 export async function doLogin(server: string, pass: string, nick: string, remember: boolean) {
   nick = nick.trim();
+  sharedNick = "";
   set({ loginError: "", loginBusy: "login" });
   try {
     const r = await conn.open(server, pass, nick);
@@ -68,15 +69,46 @@ export async function doHost(nick: string) {
   set({ loginError: "" });
   if (!nick) { set({ loginError: "Escolha um apelido primeiro." }); return; }
   set({ loginBusy: "host" });
+  sharedNick = "";
   try {
     const info = await T.hostStart({});
-    if (info.error) throw new Error(info.error);
+    if (info.error) {
+      // portas ocupadas: se for o servidor do outro app (Transmit ↔ Rustmit) neste PC, entra nele
+      if (info.busy && await joinLocalServer(nick, info.busy)) return;
+      throw new Error(info.error);
+    }
     const r = await conn.open(`127.0.0.1:${info.port}`, info.password, nick);
     await saveSettings({ nick, autoLogin: true });
     setHost(info);
     enterApp(r);
   } catch (e: any) { set({ loginError: "Não consegui ligar o servidor: " + e.message }); }
   finally { set({ loginBusy: "" }); }
+}
+// O outro app (Transmit ↔ Rustmit: mesmo servidor, protocolo e portas) já hospeda neste PC. Em vez de falhar, entra
+// no servidor dele, como dono (a conexão vem do próprio PC). O main.js manda as senhas possíveis (a do settings.json
+// do outro app e a deste) e o "peek" confere sem entrar. Se o apelido já está lá dentro (o Rustmit copia o login do
+// Transmit), entra como "apelido (Rustmit)": com o mesmo apelido um app esconderia a transmissão do outro como "sua".
+// Não vira "Seu servidor" aqui (quem desliga/troca a senha é o app que hospeda).
+let sharedNick = "";   // o apelido de verdade quando entrou com o nome do app junto (trocar de sala volta a ele)
+async function joinLocalServer(nick: string, busy: { port: number; other: string; passwords: string[] }) {
+  const server = `127.0.0.1:${busy.port}`;
+  for (const pass of busy.passwords || []) {
+    const p = await peekRoom(server, pass);
+    if (p.status !== "on" || p.needPass) continue;
+    const tag = ` (${get().appInfo.name || "app"})`;
+    const as = p.users?.includes(nick) ? nick.slice(0, 24 - tag.length).trim() + tag : nick;
+    let r: any;
+    try { r = await conn.open(server, pass, as); }
+    catch (e: any) { if (/senha/i.test(e.message)) continue; throw e; }   // servidor antigo sem "peek": tenta a próxima
+    log(`servidor do ${busy.other} já ligado neste PC (porta ${busy.port}): entrei nele como ${as}`);
+    sharedNick = as !== nick ? nick : "";
+    // continua "hospedar" ligado: na próxima vez hospeda de novo (ou entra no do outro app, se ele ainda estiver hospedando)
+    if (!get().appInfo.autotest) await saveSettings({ nick, autoLogin: true, hostEnabled: true });
+    enterApp(r);
+    toast(`O ${busy.other} já está hospedando o servidor neste PC: você entrou nele${as !== nick ? ` como "${as}"` : ""}.`, 8000, "success");
+    return true;
+  }
+  return false;
 }
 function setHost(i: any) {
   set({ host: i && i.running ? i : null });
@@ -103,7 +135,7 @@ export async function switchRoom(room: RoomStatus) {
   if (!room.password) return toast("Essa sala não tem a senha salva: saia e entre por ela na tela inicial.", 5000, "error");
   const busy = [L && "sua transmissão", watchingId() && "o que você está assistindo", get().host && "o seu servidor (quem estiver nele cai)"].filter(Boolean);
   if (busy.length && !confirm(`Trocar de sala vai encerrar ${busy.join(", ")}. Continuar?`)) return;
-  const nick = get().nick || S().nick || "";
+  const nick = sharedNick || get().nick || S().nick || "";
   if (L) await stopLive();
   if (watchingId()) leaveWatch();
   conn.close();

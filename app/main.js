@@ -17,6 +17,9 @@ const GH_OWNER = "WilzoZiza", GH_REPO = "rustmit";
 const REPO_URL = `https://github.com/${GH_OWNER}/${GH_REPO}`;   // instalador, versões e novidades
 // Pasta de dados do Transmit: na primeira vez o Rustmit copia login, configurações e sons de lá
 const TRANSMIT_ID = "Transmitada";
+// O outro app (Transmit ↔ Rustmit): mesmo servidor, protocolo e portas. Se ele já hospeda neste PC, este entra no
+// servidor dele em vez de falhar (ver startHosting). id = pasta de dados dele, name = como aparece para a pessoa.
+const OTHER = { id: TRANSMIT_ID, name: "Transmit" };
 
 // Perfis separados (permite abrir 2 instâncias para teste: --profile=teste)
 const profileArg = process.argv.find(a => a.startsWith("--profile="));
@@ -799,6 +802,15 @@ async function busyPorts(port, rtcPort) {
     if (p === "UDP" ? await portBusy(p, n) : (await portBusy(p, n, undefined)) || (await portBusy(p, n, "0.0.0.0"))) out.push(`${n} (${p})`);
   return out;
 }
+// Senha do servidor que o outro app (Transmit ↔ Rustmit) hospeda neste PC: ele grava a senha no settings.json dele ao
+// ligar o servidor (mesmo usuário, mesmo PC). Perfil de teste olha o perfil de mesmo nome do outro app.
+function otherHostPassword() {
+  const dir = path.join(app.getPath("appData"), profileArg ? OTHER.id + "-" + profileArg.split("=")[1] : OTHER.id);
+  try {
+    const s = JSON.parse(fs.readFileSync(path.join(dir, "settings.json"), "utf8"));
+    return typeof s.hostPassword === "string" ? s.hostPassword : "";
+  } catch { return ""; }
+}
 // Portas no roteador: nat.js fala direto com o roteador (UPnP/NAT-PMP). O componente do Windows (HNetCfg) fica
 // só como último recurso: ele depende de serviços do Windows e falhava em roteadores com UPnP ligado.
 const nat = require("./nat.js");
@@ -846,9 +858,13 @@ async function startHosting({ password, port = +process.env.TRANSMITADA_HOST_POR
   const busy = await busyPorts(port, rtcPort);
   if (busy.length) {
     console.log("[servidor] portas ocupadas neste PC:", busy.join(", "), "| roteador não foi mexido");
-    throw new Error(`as portas ${busy.join(", ")} já estão em uso neste PC. Provavelmente o Transmit ou o Rustmit já está hospedando ` +
+    const err = new Error(`as portas ${busy.join(", ")} já estão em uso neste PC. Provavelmente o Transmit ou o Rustmit já está hospedando ` +
       `(talvez escondido na bandeja) ou outro programa usa essas portas. Para entrar no servidor que já está ligado, use ` +
       `"Entrar" com o servidor 127.0.0.1:${port}.`);
+    // Pode ser o outro app (ou este mesmo em outro perfil) hospedando: a interface tenta entrar nele com estas senhas
+    // (a do outro app e a deste) antes de mostrar o erro. As senhas não vão para o log.
+    err.busy = { port, other: OTHER.name, passwords: [...new Set([otherHostPassword(), readSettings().hostPassword].filter(p => typeof p === "string" && p))] };
+    throw err;
   }
   const s = readSettings();
   password = password || s.hostPassword || crypto.randomBytes(6).toString("base64url");
@@ -903,7 +919,10 @@ async function stopHosting(keepEnabled) {
   delete require.cache[require.resolve("./embedded-server.js")];
   if (!keepEnabled) writeSettings({ ...readSettings(), hostEnabled: false });
 }
-ipcMain.handle("host:start", async (_e, opts) => { try { return await startHosting(opts); } catch (e) { console.error(e); return { error: e.message }; } });
+ipcMain.handle("host:start", async (_e, opts) => {
+  try { return await startHosting(opts); }
+  catch (e) { if (!e.busy) console.error(e); return { error: e.message, busy: e.busy }; }   // portas ocupadas: já foi para o log
+});
 ipcMain.handle("host:stop", async () => { await stopHosting(false); return true; });
 // Trocar a senha do servidor hospedado: reinicia com a senha nova nas mesmas portas (todos caem e quem tiver a
 // senha nova entra de novo)
