@@ -1,6 +1,10 @@
-# Rustmit
+# Rustmit (encerrado)
 
-**⬇ [Baixar o Rustmit para Windows](https://github.com/WilzoZiza/rustmit/releases/latest/download/Rustmit-Setup.exe)**: depois de instalado, o app se atualiza sozinho.
+> **O Rustmit virou o *Modo leve* do [Transmit](https://github.com/WilzoZiza/transmitada)** (versão 1.5.0 em diante):
+> o mesmo motor em Rust, agora como uma opção que já vem ligada. Instale o Transmit e pode desinstalar o Rustmit.
+> **⬇ [Baixar o Transmit](https://github.com/WilzoZiza/transmitada/releases/latest/download/Transmit-Setup.exe)**
+>
+> Este repositório fica só como histórico e não recebe mais versões.
 
 <img src="app/build/icon.png" width="96" align="right" />
 
